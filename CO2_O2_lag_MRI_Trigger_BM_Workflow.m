@@ -260,11 +260,11 @@ for iFile = 1:numel(biopacFiles)
         flow_z = (flow_small - mean(flow_small, 'omitnan')) ./ std(flow_small, 'omitnan');
         O2_z   = (O2_small   - mean(O2_small,   'omitnan')) ./ std(O2_small,   'omitnan');
         CO2_z  = (CO2_small  - mean(CO2_small,  'omitnan')) ./ std(CO2_small,  'omitnan');
-        
-        candidateDelays_s = minimumDelay_s : (1 / fs_small) : maximumDelay_s; % ninimumDelay = 6 / maximumDelay = 18
-        CO2correlation    = nan(size(candidateDelays_s));
-        O2correlation     = nan(size(candidateDelays_s));
-        
+
+        candidateDelays_s = minimumDelay_s : (1 / fs_small) : maximumDelay_s;
+        CO2correlation = nan(size(candidateDelays_s));
+        O2correlation  = nan(size(candidateDelays_s));
+
         for k = 1:numel(candidateDelays_s)
             delaySamples      = round(candidateDelays_s(k) * fs_small);
             flowPart          = flow_z(1:end-delaySamples);
