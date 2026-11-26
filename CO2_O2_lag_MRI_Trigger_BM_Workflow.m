@@ -223,23 +223,24 @@ for iFile = 1:numel(biopacFiles)
             error('Variable "data" not found in %s', biopacFullPath);
         end
         data = loadedData.data;
-        
-        flow    = double(data(:, flowColumn));    flow    = flow(:);
-        O2      = double(data(:, O2Column));      O2      = O2(:);
-        CO2     = double(data(:, CO2Column));     CO2     = CO2(:);
+
+        flow = double(data(:, flowColumn)); flow = flow(:);
+        O2   = double(data(:, O2Column));   O2   = O2(:);
+        CO2  = double(data(:, CO2Column));  CO2  = CO2(:);
         trigger = double(data(:, triggerColumn)); trigger = trigger(:);
-        
+
         if ~isequal(numel(flow), numel(O2), numel(CO2), numel(trigger))
             error('BIOPAC channels do not have the same number of samples.');
         end
-        
-        downsampleFactor = round(fs / targetFs);
-        fs_small         = fs / downsampleFactor;
-        
+
         % Downsample for lag estimation.Downsampling will make the lag 
         % estimation less computational intense. 
         % AntiAliasing is not necessarily needed for the signal. For now is
         % set as 'FALSE'
+
+        downsampleFactor = round(fs / targetFs);
+        fs_small = fs / downsampleFactor;
+
         if useAntiAliasing
             flow_small = movmean(flow, downsampleFactor, 'omitnan');
             O2_small   = movmean(O2,   downsampleFactor, 'omitnan');
@@ -252,11 +253,12 @@ for iFile = 1:numel(biopacFiles)
             O2_small   = O2(1:downsampleFactor:end);
             CO2_small  = CO2(1:downsampleFactor:end);
         end
-        
+
         % Standardize signals for cross-correlation
         % The cross-correlation will take correlation between every samaple
         % between 6s and 18s, and will extract the sampe which highest
         % correlation with the flow signal.
+
         flow_z = (flow_small - mean(flow_small, 'omitnan')) ./ std(flow_small, 'omitnan');
         O2_z   = (O2_small   - mean(O2_small,   'omitnan')) ./ std(O2_small,   'omitnan');
         CO2_z  = (CO2_small  - mean(CO2_small,  'omitnan')) ./ std(CO2_small,  'omitnan');
@@ -266,30 +268,53 @@ for iFile = 1:numel(biopacFiles)
         O2correlation  = nan(size(candidateDelays_s));
 
         for k = 1:numel(candidateDelays_s)
-            delaySamples      = round(candidateDelays_s(k) * fs_small);
-            flowPart          = flow_z(1:end-delaySamples);
-            CO2part           = CO2_z(1+delaySamples:end);
-            O2part            = O2_z(1+delaySamples:end);
+            delaySamples = round(candidateDelays_s(k) * fs_small);
+            flowPart = flow_z(1:end-delaySamples);
+            CO2part = CO2_z(1+delaySamples:end);
+            O2part  = O2_z(1+delaySamples:end);
             CO2correlation(k) = corr(flowPart, CO2part, 'Rows', 'complete');
             O2correlation(k)  = corr(flowPart, O2part,  'Rows', 'complete');
         end
+
+        % 1. Estimate empirical offset between O2 and CO2 directly (no fixed lag assumption)
+        maxInterGasSearch_s = 5;
+        interGasLags        = -round(maxInterGasSearch_s * fs_small) : round(maxInterGasSearch_s * fs_small);
+        interGasCorr        = nan(size(interGasLags));
         
-        % Here we take the maximum absolute value of the correlation, to
-        % find the estimate lag between the CO2/O2 signal and the flow
-        % signal
-        % The lag of O2 and CO2 is not the same. Sometimes, there is a
-        % small difference of 0.012s-0.015s between the 2 signal recording. 
+        for idx = 1:numel(interGasLags)
+            d = interGasLags(idx);
+            if d >= 0
+                interGasCorr(idx) = corr(CO2_z(1:end-d), O2_z(1+d:end), 'Rows', 'complete');
+            else
+                interGasCorr(idx) = corr(CO2_z(1-d:end), O2_z(1:end+d), 'Rows', 'complete');
+            end
+        end
         
-        [~, CO2index] = max(abs(CO2correlation));
-        [~, O2index]  = max(abs(O2correlation));
+        [~, minInterIdx] = min(interGasCorr);
+        interGasOffset_s = interGasLags(minInterIdx) / fs_small;
+        
+        % 2. Determine whether this subject's flow has normal or inverted polarity
+        O2corr_shifted = interp1(candidateDelays_s, O2correlation, ...
+            candidateDelays_s + interGasOffset_s, 'linear', NaN);
+        
+        scoreNormalPolarity   = max(O2corr_shifted - CO2correlation, [], 'omitnan'); % Insp > 0: O2+, CO2-
+        scoreInvertedPolarity = max(CO2correlation - O2corr_shifted, [], 'omitnan'); % Insp < 0: CO2+, O2-
+        
+        % 3. Search the entire 6-18 s window independently using the true physiological signs
+        if scoreNormalPolarity >= scoreInvertedPolarity
+            [~, CO2index] = min(CO2correlation);
+            [~, O2index]  = max(O2correlation);
+        else
+            [~, CO2index] = max(CO2correlation);
+            [~, O2index]  = min(O2correlation);
+        end
         
         CO2delay_s         = candidateDelays_s(CO2index);
         O2delay_s          = candidateDelays_s(O2index);
         bestCO2Correlation = CO2correlation(CO2index);
         bestO2Correlation  = O2correlation(O2index);
         delayDifference_s  = abs(CO2delay_s - O2delay_s);
-        meanGasDelay_s     = mean([CO2delay_s, O2delay_s]); % We repor the mean between the lag of O2 and CO2.
-       
+        meanGasDelay_s     = mean([CO2delay_s, O2delay_s]);
         
         if useCommonGasDelay
             appliedCO2delay_s = meanGasDelay_s;
@@ -305,13 +330,14 @@ for iFile = 1:numel(biopacFiles)
         % Shift original 10,000 Hz gas signals earlier
         % This will necessary create some NaN at the end, due to the
         % shifting of the signal earlier in time.
+
         nSamples      = numel(flow);
         CO2_corrected = nan(nSamples, 1);
         O2_corrected  = nan(nSamples, 1);
         
         CO2_corrected(1:nSamples-CO2delay_samples) = CO2(1+CO2delay_samples:end);
         O2_corrected(1:nSamples-O2delay_samples)  = O2(1+O2delay_samples:end);
-        
+
         % -----------------------------------------------------------------
         % SAVE MRI / LAG FIGURE 1: Cross-Correlation Curves (Figure 8)
         % -----------------------------------------------------------------
@@ -416,7 +442,7 @@ for iFile = 1:numel(biopacFiles)
         
         firstTriggerSample = triggerOnsets(1);
         endTriggerSample   = triggerOnsets(end);
-        lastSample         = endTriggerSample - 1;
+        lastSample         = min(numel(flow),endTriggerSample + round(TR * fs) - 1); 
         
         % Here we align our signal using the trigger features extracted
         
