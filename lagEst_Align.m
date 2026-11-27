@@ -564,12 +564,14 @@ for iFile = 1:numel(biopacFiles)
 end
 
 %% ========================================================================
-%  STEP 4. EXPORT MASTER PART 1 QC TABLE
+%  STEP 4. EXPORT MASTER PART 1 QC TABLE (SINGLE EXCEL FILE)
 %  ========================================================================
 if ~isempty(masterLagTriggerQC)
-    writetable(masterLagTriggerQC, fullfile(outputBaseDir, 'Master_Part1_Lag_Trigger_QC.csv'));
-    writetable(masterLagTriggerQC, fullfile(outputBaseDir, 'Master_Part1_Lag_Trigger_QC.xlsx'), ...
-        'Sheet', 'Lag_Trigger_QC');
+    qcExcelPath = fullfile(outputBaseDir, 'Master_Part1_Lag_Trigger_QC.xlsx');
+    if exist(qcExcelPath, 'file')
+        delete(qcExcelPath);
+    end
+    writetable(masterLagTriggerQC, qcExcelPath, 'Sheet', 'Lag_Trigger_QC');
 end
 
 fprintf('\n================================================================\n');

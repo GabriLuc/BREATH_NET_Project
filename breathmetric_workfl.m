@@ -98,9 +98,8 @@ fprintf('BIDS events root:\n  %s\n', bidsEventsRootDir);
 
 % Master tables accumulated across all subjects and runs
 masterQCTable        = table();
-masterBlockTable     = table();
+masterBlockTable     = table(); % In-memory accumulator used to build pooled condition summary
 masterConditionTable = table(); % 6 rows/subject (3 conditions x 2 runs) for final stats
-allAssignedBreaths   = table();
 
 %% ========================================================================
 %  STEP 3. BATCH PROCESSING LOOP (ONE ITERATION PER SUBJECT RUN)
@@ -314,7 +313,6 @@ for iFile = 1:numel(alignedFiles)
             end
 
             breathTable_blocks = breathTable(~isnan(breathTable.Block), :);
-            allAssignedBreaths = [allAssignedBreaths; breathTable_blocks]; %#ok<AGROW>
 
             % --- Block-by-block breath counts & breathing rates ---
             nBreathsPerBlock = zeros(nBlocks, 1);
@@ -417,32 +415,43 @@ for iFile = 1:numel(alignedFiles)
 end
 
 %% ========================================================================
-%  STEP 4. EXPORT FINAL MASTER TABLES FOR STATISTICS & GLM
+%  STEP 4. EXPORT FINAL MASTER EXCEL FOR STATISTICS
 %  ========================================================================
 
-% Sort Master Condition table cleanly: SubjectID -> Run (1, 2) -> Condition (REST, PACED, LOADED)
+condOrder = {'REST', 'PACED', 'LOADED'};
+
+% Sheet 1: Subject x Run x Condition (6 rows/subject: 3 conditions x 2 runs)
 if ~isempty(masterConditionTable)
-    condOrder = {'REST', 'PACED', 'LOADED'};
     presentCats = categories(masterConditionTable.Condition);
     orderedCats = [condOrder(ismember(condOrder, presentCats)), setdiff(presentCats', condOrder, 'stable')];
     masterConditionTable.Condition = reordercats(masterConditionTable.Condition, orderedCats);
     masterConditionTable = sortrows(masterConditionTable, {'SubjectID', 'Run', 'Condition'});
-
-    writetable(masterConditionTable, fullfile(derivativesDir, 'Master_Statistics_Subject_Run_Condition.csv'));
 end
 
+% Sheet 2: Subject x Condition Pooled across both runs (3 rows/subject)
+subjectPooledCondTable = table();
 if ~isempty(masterBlockTable)
-    writetable(masterBlockTable,   fullfile(derivativesDir, 'Master_BlockByBlock_LongFormat.csv'));
-    writetable(allAssignedBreaths, fullfile(derivativesDir, 'Master_AllAssignedBreaths.csv'));
+    varsToAggregate = masterBlockTable.Properties.VariableNames(9:end);
+    subjectPooledCondTable = groupsummary(masterBlockTable, ...
+        {'SubjectID', 'Group', 'Condition'}, {'mean', 'std'}, varsToAggregate);
+    subjectPooledCondTable.Properties.VariableNames{'GroupCount'} = 'N_Blocks';
+
+    presentCats = categories(subjectPooledCondTable.Condition);
+    orderedCats = [condOrder(ismember(condOrder, presentCats)), setdiff(presentCats', condOrder, 'stable')];
+    subjectPooledCondTable.Condition = reordercats(subjectPooledCondTable.Condition, orderedCats);
+    subjectPooledCondTable = sortrows(subjectPooledCondTable, {'SubjectID', 'Condition'});
 end
 
-% Write clean Master Excel file ready for statistical software (6 rows/subject: 3 conditions x 2 runs)
+% Write single Master Excel file ready for statistical software
 masterStatsExcel = fullfile(derivativesDir, 'Master_Statistics_Subject_Run_Condition.xlsx');
 if exist(masterStatsExcel, 'file')
     delete(masterStatsExcel);
 end
 if ~isempty(masterConditionTable)
     writetable(masterConditionTable, masterStatsExcel, 'Sheet', 'Subject_Run_Condition');
+end
+if ~isempty(subjectPooledCondTable)
+    writetable(subjectPooledCondTable, masterStatsExcel, 'Sheet', 'Subject_Condition_Pooled');
 end
 if ~isempty(masterQCTable)
     writetable(masterQCTable, masterStatsExcel, 'Sheet', 'QC_Flags');
