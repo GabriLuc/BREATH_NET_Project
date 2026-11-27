@@ -9,14 +9,26 @@
 %    4. Diagnostic figures (Fig 1-3)   -> .png and .fig
 %  ========================================================================
 
-clear; close all; clc;
+if ~exist('PIPELINE_CONFIG', 'var')
+    clear; close all; clc;
+end
 
 %% ========================================================================
 %  STEP 1. USER SETTINGS & CONFIGURATION
 %  ========================================================================
 
-rootDataDir = pwd;
-outputBaseDir = 'P:\3024015.01\derivatives\BM_output';
+% Shared paths (inherited from run_BreathNet_Pipeline.m if present)
+if exist('PIPELINE_CONFIG', 'var') && isstruct(PIPELINE_CONFIG)
+    rootDataDir         = PIPELINE_CONFIG.rawBiopacDir;
+    outputBaseDir       = PIPELINE_CONFIG.derivativesDir;
+    physioTxtFs         = PIPELINE_CONFIG.physioTxtFs;
+    showFiguresOnScreen = PIPELINE_CONFIG.showFiguresOnScreen;
+else
+    rootDataDir         = pwd;
+    outputBaseDir       = 'P:\3024015.01\derivatives\BM_output';
+    physioTxtFs         = 1000;   % Sampling rate (Hz) for Custom .txt exports (set to fs for native 10 kHz)
+    showFiguresOnScreen = false;
+end
 
 % BIOPAC & MRI acquisition parameters
 isi_ms   = 0.1;                 % BIOPAC sampling interval in ms (10,000 Hz)
@@ -48,11 +60,9 @@ useCommonGasDelay = false;      % false = separate O2 and CO2 delays
 
 % TAPAS PhysIO export settings
 exportPhysioCustomTxt = true;   % Export single-column .txt files ('Custom' vendor: Flow, Volume, O2, CO2)
-physioTxtFs           = 1000;   % Sampling rate (Hz) for Custom .txt exports (set to fs for native 10 kHz)
 fillTrailingGasNaNs   = false;  % Set true if feeding O2/CO2 directly into PhysIO (replaces trailing lag NaNs)
 
 % Figure visibility during batch run
-showFiguresOnScreen = false;
 if showFiguresOnScreen
     figVisibility = 'on';
 else
@@ -506,11 +516,12 @@ for iFile = 1:numel(biopacFiles)
             end
 
             % Derive drift-free respiratory volume curve (L) from airflow for RETROICOR
-            flow_zm       = flow_txt - mean(flow_txt, 'omitnan');
-            vol_raw       = cumtrapz(flow_zm) / physioFs_actual;
-            [zHP, pHP, kHP] = butter(2, 0.03 / (physioFs_actual / 2), 'high');
-            [sosHP, gHP]  = zp2sos(zHP, pHP, kHP);
-            volume_txt    = filtfilt(sosHP, gHP, vol_raw);
+            flow_zm    = flow_txt - mean(flow_txt, 'omitnan');
+            vol_raw    = cumtrapz(flow_zm) / physioFs_actual;
+            dHP        = designfilt('highpassiir', 'FilterOrder', 2, ...
+                            'HalfPowerFrequency', 0.03, 'SampleRate', physioFs_actual, ...
+                            'DesignMethod', 'butter');
+            volume_txt = filtfilt(dHP, vol_raw);
 
             physioFsLabel = round(physioFs_actual);
             writematrix(flow_txt,   fullfile(physioOutputDir, sprintf('%s_PhysIO_Custom_Flow_%dHz.txt',   runID, physioFsLabel)));

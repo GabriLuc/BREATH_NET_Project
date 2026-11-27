@@ -20,15 +20,28 @@
 %       and Master CSV / Excel summary workbooks
 %  ========================================================================
 
-clear; close all; clc;
+if ~exist('PIPELINE_CONFIG', 'var')
+    clear; close all; clc;
+end
 
 %% ========================================================================
 %  STEP 1. USER SETTINGS & CONFIGURATION
 %  ========================================================================
 
-% --- 1A. Paths ---
-% BreathMetrics toolbox (adds both top-level folder and breathmetrics_functions/)
-breathmetricsDir  = 'C:\Users\Z531210\BREATH_NET_toolkits\breathmetrics';
+% --- 1A. Paths (inherited from run_BreathNet_Pipeline.m if present) ---
+if exist('PIPELINE_CONFIG', 'var') && isstruct(PIPELINE_CONFIG)
+    breathmetricsDir    = PIPELINE_CONFIG.breathmetricsDir;
+    derivativesDir      = PIPELINE_CONFIG.derivativesDir;
+    bidsEventsRootDir   = PIPELINE_CONFIG.bidsRootDir;
+    showFiguresOnScreen = PIPELINE_CONFIG.showFiguresOnScreen;
+else
+    breathmetricsDir    = 'C:\Users\Z531210\BREATH_NET_toolkits\breathmetrics';
+    derivativesDir      = 'P:\3024015.01\derivatives\BM_output';
+    bidsEventsRootDir   = 'P:\3024015.01\bids_field_maps2';
+    showFiguresOnScreen = false;
+end
+
+% Add BreathMetrics toolbox + breathmetrics_functions/ subfolder to MATLAB path
 if exist(breathmetricsDir, 'dir')
     addpath(genpath(breathmetricsDir));
 elseif ~isempty(which('breathmetrics'))
@@ -36,12 +49,6 @@ elseif ~isempty(which('breathmetrics'))
 else
     error('BreathMetrics toolbox not found. Update breathmetricsDir in STEP 1.');
 end
-
-% Folder holding Script 1 outputs (*_Aligned_For_BM.mat) and where Script 2 saves outputs
-derivativesDir    = 'P:\3024015.01\derivatives\BM_output';
-
-% Root BIDS directory containing raw *_events.tsv under <sub-*>\**\func\
-bidsEventsRootDir = 'P:\3024015.01\bids_field_maps2';
 
 % --- 1B. Event merging options ---
 forceRecomputeMergedEvents = false; % false = reuse existing *_events_merged.tsv if found
@@ -67,7 +74,6 @@ verbose                  = 0;
 morphologyAssignmentRule = 'onset_in_block';
 
 % --- 1E. Figure visibility ---
-showFiguresOnScreen = false;
 if showFiguresOnScreen
     figVisibility = 'on';
 else
@@ -122,7 +128,8 @@ for iFile = 1:numel(alignedFiles)
     runNumber      = loaded.runNumber;
     runID          = char(string(loaded.runID));
 
-    bmOutputDir = fullfile(subjectDerivDir, sprintf('BM_Outputs_run-%d', runNumber));
+    % Save BreathMetrics outputs in the SAME <derivativesDir>/<subjectID>/run-X folder as Scripts 1 & 2
+    bmOutputDir = alignedFiles(iFile).folder;
     if ~exist(bmOutputDir, 'dir')
         mkdir(bmOutputDir);
     end
