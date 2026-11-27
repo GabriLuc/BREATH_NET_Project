@@ -23,7 +23,13 @@ isi_ms   = 0.1;                 % BIOPAC sampling interval in ms (10,000 Hz)
 dt       = isi_ms / 1000;       % Sampling interval in seconds
 fs       = 1 / dt;              % 10,000 Hz
 TR       = 1.0;                 % MRI repetition time in seconds (MB6, TR=1s)
-targetFs = 1000;                % Downsampled frequency for lag estimation
+targetFs = 100;                 % Downsampled frequency (Hz) for fast gas lag estimation
+
+% Dummy trigger handling:
+% Compare Number_triggers in Master_Part1_Lag_Trigger_QC.xlsx against the
+% number of volumes (nVols) in your BOLD NIfTI file. Keep 0 if they match;
+% set to e.g. 5 ONLY if Siemens emitted extra triggers for dummy scans.
+nDummyTriggersToSkip = 0;
 
 % BIOPAC column numbers in *_orig.mat
 flowColumn    = 1;
@@ -32,8 +38,8 @@ CO2Column     = 3;
 balloonColumn = 4;              % Kept automatically if present (useful for PhysIO)
 triggerColumn = 5;
 
-% Downsampling option for lag estimation
-useAntiAliasing = true;  % true = moving average anti-aliasing filter, false = simple downsampling
+% Downsampling option for lag estimation & PhysIO Custom .txt exports
+useAntiAliasing = true;         % true = zero-phase FIR anti-aliasing via resample()
 
 % Gas lag estimation settings
 minimumDelay_s    = 6;
@@ -41,9 +47,9 @@ maximumDelay_s    = 18;
 useCommonGasDelay = false;      % false = separate O2 and CO2 delays
 
 % TAPAS PhysIO export settings
-exportPhysioCustomTxt = true;   % Also export single-column .txt files ('Custom' vendor)
+exportPhysioCustomTxt = true;   % Export single-column .txt files ('Custom' vendor: Flow, Volume, O2, CO2)
 physioTxtFs           = 1000;   % Sampling rate (Hz) for Custom .txt exports (set to fs for native 10 kHz)
-fillTrailingGasNaNs   = false;  % Set true if feeding O2/CO2 directly into PhysIO (replaces trailing lag NaNs with last valid value)
+fillTrailingGasNaNs   = false;  % Set true if feeding O2/CO2 directly into PhysIO (replaces trailing lag NaNs)
 
 % Figure visibility during batch run
 showFiguresOnScreen = false;
@@ -187,21 +193,17 @@ for iFile = 1:numel(biopacFiles)
             error('BIOPAC channels do not have the same number of samples.');
         end
 
-        % Downsample for lag cross-correlation
-        downsampleFactor = round(fs / targetFs);
-        fs_small = fs / downsampleFactor;
-
+        % Downsample to targetFs (100 Hz) for fast, anti-aliased lag cross-correlation
         if useAntiAliasing
-            flow_small = movmean(flow, downsampleFactor, 'omitnan');
-            O2_small   = movmean(O2,   downsampleFactor, 'omitnan');
-            CO2_small  = movmean(CO2,  downsampleFactor, 'omitnan');
-            flow_small = flow_small(1:downsampleFactor:end);
-            O2_small   = O2_small(1:downsampleFactor:end);
-            CO2_small  = CO2_small(1:downsampleFactor:end);
+            [flow_small, fs_small] = safeResample(flow, fs, targetFs, false);
+            [O2_small,   ~]        = safeResample(O2,   fs, targetFs, false);
+            [CO2_small,  ~]        = safeResample(CO2,  fs, targetFs, false);
         else
-            flow_small = flow(1:downsampleFactor:end);
-            O2_small   = O2(1:downsampleFactor:end);
-            CO2_small  = CO2(1:downsampleFactor:end);
+            downsampleFactor = max(1, round(fs / targetFs));
+            fs_small         = fs / downsampleFactor;
+            flow_small       = flow(1:downsampleFactor:end);
+            O2_small         = O2(1:downsampleFactor:end);
+            CO2_small        = CO2(1:downsampleFactor:end);
         end
 
         flow_z = (flow_small - mean(flow_small, 'omitnan')) ./ std(flow_small, 'omitnan');
@@ -349,11 +351,33 @@ for iFile = 1:numel(biopacFiles)
         savefig(fig2, [fig2Path '.fig']);
 
         %% ----------------------------------------------------------------
-        %  3. DETECT MRI TRIGGERS & CROP SIGNALS TO SCAN WINDOW
+        %  3. DETECT MRI TRIGGERS (WITH DEBOUNCE) & CROP TO SCAN WINDOW
         %  ----------------------------------------------------------------
         triggerThreshold = min(trigger) + 0.5 * (max(trigger) - min(trigger));
         triggerHigh      = trigger > triggerThreshold;
-        triggerOnsets    = find(diff([false; triggerHigh]) == 1);
+        rawTriggerOnsets = find(diff([false; triggerHigh]) == 1);
+
+        % Debounce protection: ignore spurious rising edges < 0.5*TR after a valid trigger
+        minTriggerSpacing_samples = round(0.5 * TR * fs);
+        triggerOnsets = [];
+        for tIdx = 1:numel(rawTriggerOnsets)
+            if isempty(triggerOnsets) || (rawTriggerOnsets(tIdx) - triggerOnsets(end)) >= minTriggerSpacing_samples
+                triggerOnsets(end+1, 1) = rawTriggerOnsets(tIdx); %#ok<AGROW>
+            end
+        end
+        nDebouncedTriggers = numel(rawTriggerOnsets) - numel(triggerOnsets);
+        if nDebouncedTriggers > 0
+            fprintf('  --> [INFO] Debounced %d spurious trigger edge(s) (< %.2f s apart).\n', ...
+                nDebouncedTriggers, 0.5 * TR);
+        end
+
+        % Optionally skip leading dummy-scan triggers (keep 0 if triggers start at Volume 1)
+        if nDummyTriggersToSkip > 0
+            if numel(triggerOnsets) <= nDummyTriggersToSkip + 1
+                error('Not enough triggers (%d) to skip %d dummy triggers.', numel(triggerOnsets), nDummyTriggersToSkip);
+            end
+            triggerOnsets = triggerOnsets(1 + nDummyTriggersToSkip : end);
+        end
 
         if numel(triggerOnsets) < 2
             error('Fewer than two MRI trigger pulses were detected.');
@@ -459,18 +483,42 @@ for iFile = 1:numel(biopacFiles)
         biopacPhysioPath = fullfile(physioOutputDir, sprintf('%s_BiopacMat_PhysIO.mat', runID));
         save(biopacPhysioPath, 'data', 'isi', 'isi_units', 'labels', 'units', 'start_sample', '-v7.3');
 
-        % (B) TAPAS PhysIO 'Custom' format (single-column .txt files)
+        % (B) TAPAS PhysIO 'Custom' format (anti-aliased single-column .txt files)
+        %     Note: For RETROICOR in TAPAS PhysIO, Volume (integrated, high-pass filtered
+        %     airflow) matches the lung-expansion phase assumption better than raw airflow.
         if exportPhysioCustomTxt
-            dsPhysio = max(1, round(fs / physioTxtFs));
-            writematrix(flow_aligned(1:dsPhysio:end), ...
-                fullfile(physioOutputDir, sprintf('%s_PhysIO_Custom_Flow_%dHz.txt', runID, round(fs/dsPhysio))));
-            writematrix(O2_physio(1:dsPhysio:end), ...
-                fullfile(physioOutputDir, sprintf('%s_PhysIO_Custom_O2_%dHz.txt', runID, round(fs/dsPhysio))));
-            writematrix(CO2_physio(1:dsPhysio:end), ...
-                fullfile(physioOutputDir, sprintf('%s_PhysIO_Custom_CO2_%dHz.txt', runID, round(fs/dsPhysio))));
+            if useAntiAliasing
+                [flow_txt, physioFs_actual] = safeResample(flow_aligned, fs, physioTxtFs, false);
+                [O2_txt,   ~]               = safeResample(O2_physio,    fs, physioTxtFs, ~fillTrailingGasNaNs);
+                [CO2_txt,  ~]               = safeResample(CO2_physio,   fs, physioTxtFs, ~fillTrailingGasNaNs);
+                if hasBalloon
+                    [balloon_txt, ~]        = safeResample(balloon_aligned, fs, physioTxtFs, false);
+                end
+            else
+                dsPhysio        = max(1, round(fs / physioTxtFs));
+                physioFs_actual = fs / dsPhysio;
+                flow_txt        = flow_aligned(1:dsPhysio:end);
+                O2_txt          = O2_physio(1:dsPhysio:end);
+                CO2_txt         = CO2_physio(1:dsPhysio:end);
+                if hasBalloon
+                    balloon_txt = balloon_aligned(1:dsPhysio:end);
+                end
+            end
+
+            % Derive drift-free respiratory volume curve (L) from airflow for RETROICOR
+            flow_zm       = flow_txt - mean(flow_txt, 'omitnan');
+            vol_raw       = cumtrapz(flow_zm) / physioFs_actual;
+            [zHP, pHP, kHP] = butter(2, 0.03 / (physioFs_actual / 2), 'high');
+            [sosHP, gHP]  = zp2sos(zHP, pHP, kHP);
+            volume_txt    = filtfilt(sosHP, gHP, vol_raw);
+
+            physioFsLabel = round(physioFs_actual);
+            writematrix(flow_txt,   fullfile(physioOutputDir, sprintf('%s_PhysIO_Custom_Flow_%dHz.txt',   runID, physioFsLabel)));
+            writematrix(volume_txt, fullfile(physioOutputDir, sprintf('%s_PhysIO_Custom_Volume_%dHz.txt', runID, physioFsLabel)));
+            writematrix(O2_txt,     fullfile(physioOutputDir, sprintf('%s_PhysIO_Custom_O2_%dHz.txt',     runID, physioFsLabel)));
+            writematrix(CO2_txt,    fullfile(physioOutputDir, sprintf('%s_PhysIO_Custom_CO2_%dHz.txt',    runID, physioFsLabel)));
             if hasBalloon
-                writematrix(balloon_aligned(1:dsPhysio:end), ...
-                    fullfile(physioOutputDir, sprintf('%s_PhysIO_Custom_Balloon_%dHz.txt', runID, round(fs/dsPhysio))));
+                writematrix(balloon_txt, fullfile(physioOutputDir, sprintf('%s_PhysIO_Custom_Balloon_%dHz.txt', runID, physioFsLabel)));
             end
         end
 
@@ -491,6 +539,7 @@ for iFile = 1:numel(biopacFiles)
         lagTriggerInfo.CO2_corr_r            = bestCO2Correlation;
         lagTriggerInfo.O2_corr_r             = bestO2Correlation;
         lagTriggerInfo.Number_triggers       = numberOfTriggers;
+        lagTriggerInfo.Debounced_triggers    = nDebouncedTriggers;
         lagTriggerInfo.Number_Intervals      = numberOfTriggerIntervals;
         lagTriggerInfo.Pct_Valid_Intervals   = percentageValid;
         lagTriggerInfo.First_Trigger_ms      = (firstTriggerSample - 1) / (fs / 1000);
@@ -526,3 +575,44 @@ end
 fprintf('\n================================================================\n');
 fprintf('SCRIPT 1 COMPLETE: All PhysIO inputs & handoff files saved.\n');
 fprintf('================================================================\n');
+
+%% ========================================================================
+%  LOCAL HELPER FUNCTIONS
+%  ========================================================================
+
+function [sigOut, fsOutActual] = safeResample(sigIn, fsIn, fsOut, preserveNaNs)
+%SAFERESAMPLE Zero-phase FIR anti-aliased resampling with safe NaN handling.
+    sigIn = double(sigIn(:));
+    if abs(fsOut - fsIn) < 1e-9
+        sigOut      = sigIn;
+        fsOutActual = fsIn;
+        return;
+    end
+
+    [p, q]      = rat(fsOut / fsIn);
+    fsOutActual = fsIn * (p / q);
+    nanMaskIn   = isnan(sigIn);
+
+    if all(nanMaskIn)
+        nOut   = ceil(numel(sigIn) * p / q);
+        sigOut = nan(nOut, 1);
+        return;
+    end
+
+    if any(nanMaskIn)
+        sigFilled = fillmissing(sigIn, 'linear', 'EndValues', 'nearest');
+    else
+        sigFilled = sigIn;
+    end
+
+    sigOut = resample(sigFilled, p, q);
+    sigOut = sigOut(:);
+
+    % Optionally re-mask originally NaN regions (e.g., trailing shifted gas NaNs)
+    if preserveNaNs && any(nanMaskIn)
+        tIn  = (0:numel(sigIn)-1)' / fsIn;
+        tOut = (0:numel(sigOut)-1)' / fsOutActual;
+        nanMaskOut = interp1(tIn, double(nanMaskIn), tOut, 'nearest', 1) > 0.5;
+        sigOut(nanMaskOut) = NaN;
+    end
+end
