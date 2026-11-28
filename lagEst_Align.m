@@ -308,6 +308,7 @@ for iFile = 1:numel(biopacFiles)
 
         fig1Path = fullfile(physioOutputDir, sprintf('%s_Fig1_LagCrossCorrelation', runID));
         exportgraphics(fig1, [fig1Path '.png'], 'Resolution', 300);
+        set(fig1, 'CreateFcn', 'set(gcbf, ''Visible'', ''on'')');
         savefig(fig1, [fig1Path '.fig']);
 
         combinedCorrelationStrength = mean([abs(CO2correlation); abs(O2correlation)], 1);
@@ -326,7 +327,10 @@ for iFile = 1:numel(biopacFiles)
         endTime_s     = min(startTime_s + 250, (nSamples - 1)/fs);
         startSample   = max(1, round(startTime_s * fs) + 1);
         endSample     = min(nSamples, round(endTime_s * fs) + 1);
-        time_original = (0:nSamples-1)' / fs;
+        % Downsample plotted traces to 50 Hz (keeps .fig files lightweight & fast to zoom)
+        plotStep      = max(1, round(fs / 50));
+        plotIdx_fig2  = startSample : plotStep : endSample;
+        time_fig2     = (plotIdx_fig2 - 1)' / fs;
 
         fig2 = figure('Name', 'Candidate Delays Visual Comparison', ...
             'Visible', figVisibility, 'Color', 'w', ...
@@ -339,16 +343,16 @@ for iFile = 1:numel(biopacFiles)
             CO2_test(1:end-delaySamples) = CO2(1+delaySamples:end);
             O2_test(1:end-delaySamples)  = O2(1+delaySamples:end);
 
-            flow_plot = zscore(flow(startSample:endSample));
-            winCO2    = CO2_test(startSample:endSample);
-            winO2     = O2_test(startSample:endSample);
+            flow_plot = zscore(flow(plotIdx_fig2));
+            winCO2    = CO2_test(plotIdx_fig2);
+            winO2     = O2_test(plotIdx_fig2);
             CO2_plot  = (winCO2 - mean(winCO2, 'omitnan')) ./ std(winCO2, 'omitnan');
             O2_plot   = (winO2  - mean(winO2,  'omitnan')) ./ std(winO2,  'omitnan');
 
             subplot(numberOfCandidatesToPlot, 1, j);
-            plot(time_original(startSample:endSample), flow_plot, 'b', 'LineWidth', 1); hold on;
-            plot(time_original(startSample:endSample), CO2_plot,  'g', 'LineWidth', 1);
-            plot(time_original(startSample:endSample), O2_plot,   'Color', [0.8500 0.3250 0.0980], 'LineWidth', 1);
+            plot(time_fig2, flow_plot, 'b', 'LineWidth', 1); hold on;
+            plot(time_fig2, CO2_plot,  'g', 'LineWidth', 1);
+            plot(time_fig2, O2_plot,   'Color', [0.8500 0.3250 0.0980], 'LineWidth', 1);
             title(sprintf('Candidate %d: gas signals shifted earlier by %.3f seconds', j, testDelays_s(j)));
             ylabel('Standardized amplitude');
             legend('Flow', 'CO_2', 'O_2', 'Location', 'best');
@@ -358,6 +362,7 @@ for iFile = 1:numel(biopacFiles)
 
         fig2Path = fullfile(physioOutputDir, sprintf('%s_Fig2_CandidateDelays', runID));
         exportgraphics(fig2, [fig2Path '.png'], 'Resolution', 300);
+        set(fig2, 'CreateFcn', 'set(gcbf, ''Visible'', ''on'')');
         savefig(fig2, [fig2Path '.fig']);
 
         %% ----------------------------------------------------------------
@@ -433,18 +438,29 @@ for iFile = 1:numel(biopacFiles)
         end
 
         %% ----------------------------------------------------------------
-        %  4. SAVE ALIGNED SIGNALS FIGURE (FIGURE 3)
+        %  4. SAVE ALIGNED SIGNALS FIGURE (FIGURE 3 — 50 Hz PLOT FOR SMALL .fig)
         %  ----------------------------------------------------------------
-        flow_overlay = (flow_aligned - mean(flow_aligned, 'omitnan')) ./ std(flow_aligned, 'omitnan');
-        O2_overlay   = (O2_aligned   - mean(O2_aligned,   'omitnan')) ./ std(O2_aligned,   'omitnan');
-        CO2_overlay  = (CO2_aligned  - mean(CO2_aligned,  'omitnan')) ./ std(CO2_aligned,  'omitnan');
+        plotIdx_fig3 = 1 : plotStep : numberOfSamples;
+        time_fig3    = time_aligned(plotIdx_fig3);
+        fSub         = flow_aligned(plotIdx_fig3);
+        oSub         = O2_aligned(plotIdx_fig3);
+        cSub         = CO2_aligned(plotIdx_fig3);
+
+        flow_overlay = (fSub - mean(fSub, 'omitnan')) ./ std(fSub, 'omitnan');
+        O2_overlay   = (oSub - mean(oSub, 'omitnan')) ./ std(oSub, 'omitnan');
+        CO2_overlay  = (cSub - mean(cSub, 'omitnan')) ./ std(cSub, 'omitnan');
+
+        % Lightweight exact vertical ticks for every detected MRI trigger (avoids storing 10M points)
+        trigTimes_s  = (triggerOnsets - firstTriggerSample)' / fs;
+        trigPlotX    = [trigTimes_s; trigTimes_s; nan(size(trigTimes_s))];
+        trigPlotY    = [zeros(size(trigTimes_s)); ones(size(trigTimes_s)); nan(size(trigTimes_s))];
 
         fig3 = figure('Name', 'Aligned Signals and MRI Trigger', ...
             'Visible', figVisibility, 'Color', 'w', 'Position', [100 100 1500 650]);
         ax1 = subplot(2,1,1);
-        plot(time_aligned, flow_overlay, 'Color', [0 0.4470 0.7410], 'LineWidth', 1); hold on;
-        plot(time_aligned, O2_overlay,   'Color', [0.8500 0.3250 0.0980], 'LineWidth', 1);
-        plot(time_aligned, CO2_overlay,  'Color', [0.4660 0.6740 0.1880], 'LineWidth', 1);
+        plot(time_fig3, flow_overlay, 'Color', [0 0.4470 0.7410], 'LineWidth', 1); hold on;
+        plot(time_fig3, O2_overlay,   'Color', [0.8500 0.3250 0.0980], 'LineWidth', 1);
+        plot(time_fig3, CO2_overlay,  'Color', [0.4660 0.6740 0.1880], 'LineWidth', 1);
         yline(0, ':k');
         ylabel('Standardized amplitude');
         title(sprintf('%s — Lag-corrected physiological signals aligned to first MRI trigger', runID), 'Interpreter', 'none');
@@ -452,16 +468,18 @@ for iFile = 1:numel(biopacFiles)
         grid on;
 
         ax2 = subplot(2,1,2);
-        plot(time_aligned, trigger_aligned, 'Color', [0.4940 0.1840 0.5560], 'LineWidth', 1);
+        plot(trigPlotX(:), trigPlotY(:), 'Color', [0.4940 0.1840 0.5560], 'LineWidth', 0.8);
+        ylim([-0.1 1.15]);
         ylabel('MRI trigger');
         xlabel('Time from first MRI trigger (s)');
-        title('MRI trigger channel');
+        title(sprintf('Detected MRI triggers (%d pulses, TR = %.2f s)', numberOfTriggers, TR));
         grid on;
         linkaxes([ax1 ax2], 'x');
         xlim([min(100, time_aligned(end)*0.1), min(250, time_aligned(end))]);
 
         fig3Path = fullfile(physioOutputDir, sprintf('%s_Fig3_AlignedSignalsAndTrigger', runID));
         exportgraphics(fig3, [fig3Path '.png'], 'Resolution', 300);
+        set(fig3, 'CreateFcn', 'set(gcbf, ''Visible'', ''on'')');
         savefig(fig3, [fig3Path '.fig']);
 
         %% ----------------------------------------------------------------

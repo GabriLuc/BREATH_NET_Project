@@ -174,13 +174,22 @@ for iFile = 1:numel(alignedFiles)
         hfNoisePow   = sum(pxx(fVec > 2.0  & fVec <= 50.0));
         hfNoiseRatio = hfNoisePow / max(respPower, eps);
 
-        % Figure 4: Full-run BreathMetrics feature overview
+        % Figure 4: Full-run BreathMetrics feature overview (downsample long trace to 50 Hz for lightweight .fig)
         figBM_Full = plotRespiratoryFeatures(bmObj, [], 36);
         set(figBM_Full, 'Visible', figVisibility, 'Color', 'w', 'Position', [100 100 1500 550]);
         title(sprintf('%s — BreathMetrics Respiratory Features (Physical Units: L/s)', runID), 'Interpreter', 'none');
+        plotStepBM = max(1, round(fs_small / 50));
+        hLines     = findall(figBM_Full, 'Type', 'line');
+        for lIdx = 1:numel(hLines)
+            if numel(hLines(lIdx).XData) > 100000
+                hLines(lIdx).XData = hLines(lIdx).XData(1:plotStepBM:end);
+                hLines(lIdx).YData = hLines(lIdx).YData(1:plotStepBM:end);
+            end
+        end
 
         fig4Path = fullfile(bmOutputDir, sprintf('%s_Fig4_BM_Features_FullRun', runID));
         exportgraphics(figBM_Full, [fig4Path '.png'], 'Resolution', 300);
+        set(figBM_Full, 'CreateFcn', 'set(gcbf, ''Visible'', ''on'')');
         savefig(figBM_Full, [fig4Path '.fig']);
 
         %% ----------------------------------------------------------------
@@ -700,10 +709,14 @@ function saveBreathAssignmentFigure(bmObj, breathTable, events, runID, ruleName,
     breathTimes  = breathTable.InhaleOnsetTime_s;
     breathValues = interp1(respiratoryTime, respiratoryTrace, breathTimes, 'linear', NaN);
 
+    % Downsample plotted trace to 50 Hz (keeps .fig lightweight while keeping exact marker times)
+    plotStep5 = max(1, round(bmObj.srate / 50));
+
     fig5 = figure('Name', 'Breath Assignment Inspection', ...
         'Visible', figVisibility, 'Color', 'w', 'Position', [100 100 1500 600]);
     ax = axes(fig5); hold(ax, 'on');
-    hResp = plot(ax, respiratoryTime, respiratoryTrace, 'k-', 'LineWidth', 0.8, 'DisplayName', 'Airway flow (L/s)');
+    hResp = plot(ax, respiratoryTime(1:plotStep5:end), respiratoryTrace(1:plotStep5:end), ...
+        'k-', 'LineWidth', 0.8, 'DisplayName', 'Airway flow (L/s)');
     hCond = scatter(ax, breathTimes(condFullyInside), breathValues(condFullyInside), 45, [0 0.4470 0.7410], 'filled', 'DisplayName', 'Assigned (fully inside block)');
     hCEnd = scatter(ax, breathTimes(condCrossesEnd),  breathValues(condCrossesEnd),  55, [0.3010 0.7450 0.9330], 'filled', 'MarkerEdgeColor', [0 0.25 0.5], 'LineWidth', 1.0, 'DisplayName', 'Assigned (crosses block end)');
     hBrk  = scatter(ax, breathTimes(breakBreaths),    breathValues(breakBreaths),    45, [0.4660 0.6740 0.1880], 'filled', 'DisplayName', 'Break breath');
@@ -726,5 +739,6 @@ function saveBreathAssignmentFigure(bmObj, breathTable, events, runID, ruleName,
     grid(ax, 'on'); box(ax, 'on'); hold(ax, 'off');
 
     exportgraphics(fig5, [outPathBase '.png'], 'Resolution', 300);
+    set(fig5, 'CreateFcn', 'set(gcbf, ''Visible'', ''on'')');
     savefig(fig5, [outPathBase '.fig']);
 end

@@ -244,12 +244,16 @@ for iFile = 1:numel(alignedFiles)
             runID, round(targetCardiacFs)));
         writematrix(cardiac_1000Hz, outTxtPath);
 
-        % Diagnostic figure: full scan + zoomed 30 s pulse inspection window
+        % Diagnostic figure (plotted at 50/100 Hz so .fig files stay lightweight & fast to zoom)
+        plotStepFull = max(1, round(targetCardiacFs / 50));
+        plotStepZoom = max(1, round(targetCardiacFs / 100));
+
         figC = figure('Name', 'Siemens Cardiac Alignment QC', ...
             'Visible', figVisibility, 'Color', 'w', 'Position', [100 100 1400 560]);
 
         subplot(2, 1, 1);
-        plot(t_target, cardiac_1000Hz, 'Color', [0.8500 0.3250 0.0980], 'LineWidth', 0.6);
+        plot(t_target(1:plotStepFull:end), cardiac_1000Hz(1:plotStepFull:end), ...
+            'Color', [0.8500 0.3250 0.0980], 'LineWidth', 0.6);
         xlabel('Time from first MRI trigger (s)');
         ylabel(sprintf('%s (a.u.)', char(cardiacColName)));
         title(sprintf('%s — Aligned Siemens %s at %d Hz (StartTime = %.4f s, Est HR = %.1f bpm)', ...
@@ -259,8 +263,9 @@ for iFile = 1:numel(alignedFiles)
         subplot(2, 1, 2);
         zStart = min(100, max(0, t_target(end) * 0.1));
         zEnd   = min(zStart + 30, t_target(end));
-        zMask  = t_target >= zStart & t_target <= zEnd;
-        plot(t_target(zMask), cardiac_1000Hz(zMask), 'Color', [0.8500 0.3250 0.0980], 'LineWidth', 1.0);
+        zIdx   = find(t_target >= zStart & t_target <= zEnd);
+        zIdx   = zIdx(1:plotStepZoom:end);
+        plot(t_target(zIdx), cardiac_1000Hz(zIdx), 'Color', [0.8500 0.3250 0.0980], 'LineWidth', 1.0);
         xlabel('Time from first MRI trigger (s)');
         ylabel(sprintf('%s (a.u.)', char(cardiacColName)));
         title(sprintf('Zoomed 30 s pulse window (%.0f–%.0f s)', zStart, zEnd));
@@ -268,6 +273,7 @@ for iFile = 1:numel(alignedFiles)
 
         figCPath = fullfile(runOutputDir, sprintf('%s_Fig_SiemensCardiac_%dHz', runID, round(targetCardiacFs)));
         exportgraphics(figC, [figCPath '.png'], 'Resolution', 300);
+        set(figC, 'CreateFcn', 'set(gcbf, ''Visible'', ''on'')');
         savefig(figC, [figCPath '.fig']);
 
         %% ----------------------------------------------------------------
