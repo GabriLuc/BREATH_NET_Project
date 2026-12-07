@@ -11,7 +11,7 @@ load(CO2data);
 
 time_s =  alignedData.Time_s;
 co2 = alignedData.CO2;
-nvols = lagTriggerInfo.Number_triggers;
+nvols = lagTriggerInfo.Number_triggers_intervals; % We choose number of trigger intervals because it is the correct lentgh
 
 fs = 10000; % Sampling frequency of the CO2 data
 TR = 1; % Sampling frequency of the fMRI data in seconds
@@ -239,7 +239,7 @@ grid on;
 % 6A. Create the regressor matrix
 
 R = [z_petco2, z_petco2_td]; % matrix (exact nvols rows, 0 NaN)
-names = {'PETCO2', 'PETCO2_td'}
+names = {'PETCO2', 'PETCO2_td'};
 
 % 6B. Safety check to scan for non-correct regresor (different lenghts / NaN)
 
