@@ -2,9 +2,9 @@
 
 
 
-origDir = "P:\3024015.01\derivatives\BM_output\sub-h017\run-1\";
+origDir = "P:\3024015.01\derivatives\BM_output\sub-h017\run-2\";
 
-CO2data = fullfile(origDir, 'sub-h017_run-1_Aligned_For_BM.mat');
+CO2data = fullfile(origDir, 'sub-h017_run-2_Aligned_For_BM.mat');
 
 load(CO2data);
 
@@ -169,3 +169,92 @@ plot(t_vol, z_petco2_td, 'r-', 'LineWidth', 1.0);
 xlim([0 300]);
 legend('Convolved PETCO2 (z)', 'Temporal derivative (z)');
 xlabel('Time (s)');
+
+%% STEP 5: CCOLLINEARITY CHECK WITH TASK BLOCKS
+
+% 5A. Load the task block design file (merged events file)
+% Load the *_merged.tsv file representing the block design of the task.
+% This file should contain the onset times and durations of the task blocks in seconds.
+% One file per run is expected for each subject. 
+
+eventFile = fullfile(origDir, 'sub-h017_ses-mri01_task-BREATH_run-2_events_merged.tsv');
+events = readtable(eventFile, 'FileType', 'text', 'Delimiter', '\t');
+
+% 5B. Create a task block regressor convolved with the HRF like in SPM. 
+% This is done to check for collinearity between the PETCO2 regressor and the task blocks.
+
+hrfTask = spm_hrf(TR); % double gamma HRF for the task blocks
+
+condNames = {'REST', 'PACED', 'LOADED'}; 
+X_task = zeros(nvols, numel(condNames)); % Initialize the task design matrix
+
+for  c = 1:numel(condNames)
+    box = zeros(nvols, 1); % Initialize the boxcar regressor for the current condition
+    cRows = strcmpi(events.trial_type, condNames{c}); % Find the rows corresponding to the current condition
+    onsets = events.onset(cRows); % Get the onset times for the current condition
+    durations = events.duration(cRows); % Get the durations for the current condition
+    for b = 1:numel(onsets)
+        box(t_vol >= onsets(b) & t_vol < onsets(b) + durations(b)) = 1; % Create the boxcar regressor for the current condition
+    end
+    convBox = conv(box, hrfTask); % Convolve the boxcar regressor with the HRF
+    X_task(:, c) = convBox(1:nvols); % Store the convolved regressor in the design matrix
+end
+
+% 5C. Check for collinearity between the PETCO2 regressor and the task blocks
+% Compute the correlation between the PETCO2 regressor and each task block regressor
+
+R_petco2 = [z_petco2, z_petco2_td]; % Combine the PETCO2 regressor and its temporal derivative
+corrMAt = corr(R_petco2, X_task); % Compute the correlation matrix between the PETCO2 regressors and the task block regressors
+
+fprintf('Correlation between PETCO2 regressor and task blocks:\n');
+for c = 1:numel(condNames)
+    fprintf('  %-7s | r(PETCO2) = %+.3f | r(PETCO2_td) = %+.3f\n', ...
+    condNames{c}, corrMAt(1, c), corrMAt(2, c));
+end
+
+% 5D. Visualize the PETCO2 regressor and the task blocks
+figure; hold on;
+yl = [-3.5, 3.5];
+condColors = struct('REST', [0.90 0.90 0.90], 'PACED', [0.80 0.90 1.00], 'LOADED', [1.00 0.88 0.75]);
+
+for b = 1:height(events)
+    cName = upper(strtrim(char(events.trial_type(b))));
+    if isfield(condColors, cName)
+        x0 = events.onset(b);
+        x1 = x0 + events.duration(b);
+        patch([x0 x1 x1 x0], [yl(1) yl(1) yl(2) yl(2)], condColors.(cName), ...
+            'EdgeColor', 'none', 'FaceAlpha', 0.6);
+    end
+end
+
+plot(t_vol, z_petco2, 'k-', 'LineWidth', 1.5);
+ylim(yl); xlim([0 t_vol(end)]);
+xlabel('Time (s)'); ylabel('Convolved PETCO_2 (z-score)');
+title('Convolved PETCO_2 overlaid on REST (gray), PACED (blue), LOADED (orange)');
+grid on;
+
+    
+%% STEP 6: SAVE AND EXPORT THE PETCO2 REGRESSORS
+
+% 6A. Create the regressor matrix
+
+R = [z_petco2, z_petco2_td]; % matrix (exact nvols rows, 0 NaN)
+names = {'PETCO2', 'PETCO2_td'}
+
+% 6B. Safety check to scan for non-correct regresor (different lenghts / NaN)
+
+assert(size(R,1) == nvols, 'Row count of R (%d) does not match the nvols (%d)!', size (R,1), nvols);
+assert(~any(isnan(R(:))) && ~any(isinf(R(:))), 'R contains NaN or Inf values')
+
+% 6C. Save both .mat file and .txt file
+% .txt file is easy to combine with the PhysIO regressor. 
+% Main idea is to creat for the GLM a unique .txt file to convert into R matrix for matlab
+
+outMatFile = fullfile (origDir, sprintf('%s_PETCO2_regressor_SPM.mat', runID));
+outTxtFile = fullfile (origDir, sprintf('%s_PETCO2_regressor_.txt', runID));
+
+save(outMatFile, 'R', 'names', 'petco2_pchip', 'hrf', 'hrfType', 'corrMAt', 'condNames');
+writematrix(R, outTxtFile, 'Delimiter', '\t');
+
+fprintf('\nSaved SPM regressors (%d vols x %d cols):\n  %s\n  %s\n', ...
+    size(R, 1), size(R, 2), outMatFile, outTxtFile);
