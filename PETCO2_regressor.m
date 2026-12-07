@@ -1,7 +1,6 @@
 %% SCRIPT FOR PETCO2 REGRESSOR 
 
 
-
 origDir = "P:\3024015.01\derivatives\BM_output\sub-h017\run-2\";
 
 CO2data = fullfile(origDir, 'sub-h017_run-2_Aligned_For_BM.mat');
@@ -11,7 +10,7 @@ load(CO2data);
 
 time_s =  alignedData.Time_s;
 co2 = alignedData.CO2;
-nvols = lagTriggerInfo.Number_triggers_intervals; % We choose number of trigger intervals because it is the correct lentgh
+nvols = lagTriggerInfo.Number_Intervals; % We choose number of trigger intervals because it is the correct lentgh
 
 fs = 10000; % Sampling frequency of the CO2 data
 TR = 1; % Sampling frequency of the fMRI data in seconds
