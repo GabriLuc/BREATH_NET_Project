@@ -94,6 +94,7 @@ for iFile = 1:numel(conFiles)
 
     pctFD09_REST = NaN; pctFD09_PACED = NaN; pctFD09_LOADED = NaN;
     pctOR09_REST = NaN; pctOR09_PACED = NaN; pctOR09_LOADED = NaN;
+    rFD_REST     = NaN; rFD_PACED     = NaN; rFD_LOADED     = NaN;
     hasEvents    = ~isempty(evMatch);
 
      if hasEvents
@@ -114,14 +115,17 @@ for iFile = 1:numel(conFiles)
         if any(condLabel == "REST")
             pctFD09_REST = 100 * mean(m_fd09(condLabel == "REST"));
             pctOR09_REST = 100 * mean(m_outlier_or_Comb09(condLabel == "REST"));
+            rFD_REST     = corr(fd, double(condLabel == "REST"));
         end
         if any(condLabel == "PACED")
             pctFD09_PACED = 100 * mean(m_fd09(condLabel == "PACED"));
             pctOR09_PACED = 100 * mean(m_outlier_or_Comb09(condLabel == "PACED"));
+            rFD_PACED     = corr(fd, double(condLabel == "PACED"));
         end
         if any(condLabel == "LOADED")
             pctFD09_LOADED = 100 * mean(m_fd09(condLabel == "LOADED"));
             pctOR09_LOADED = 100 * mean(m_outlier_or_Comb09(condLabel == "LOADED"));
+            rFD_LOADED     = corr(fd, (double(condLabel == "LOADED")));
         end
     end
 
@@ -154,6 +158,9 @@ for iFile = 1:numel(conFiles)
     row.Pct_Comb09_REST    = pctOR09_REST;
     row.Pct_Comb09_PACED   = pctOR09_PACED;
     row.Pct_Comb09_LOADED  = pctOR09_LOADED;
+    row.rFD_REST           = rFD_REST;
+    row.rFD_PACED          = rFD_PACED;
+    row.rFD_LOADED         = rFD_LOADED;
 
     % Quick Excel flags
     row.Flag_FD09_gt20pct  = row.Pct_FD09 > 20;
@@ -173,7 +180,7 @@ T_runs = sortrows(T_runs, {'Group', 'SubjectID', 'Run'});
 for c = 1:width(T_runs)
     colName = T_runs.Properties.VariableNames{c};
     if isfloat(T_runs{:, c}) && ~ismember(colName, {'Run', 'nVols'})
-        T_runs{:, c} = round(T_runs{:, c}, 3);
+        T_runs{:, c} = round(T_runs{:, c}, 4);
     end
 end
 
@@ -183,7 +190,8 @@ summaryVars = { ...
     'Mean_FD_mm', 'mean_DVARS', ...
     'Pct_FD05', 'Pct_FD09', 'Pct_Comb05', 'Pct_Comb09', ...
     'Pct_FD09_REST', 'Pct_FD09_PACED', 'Pct_FD09_LOADED', ...
-    'Pct_Comb09_REST', 'Pct_Comb09_PACED', 'Pct_Comb09_LOADED'};
+    'Pct_Comb09_REST', 'Pct_Comb09_PACED', 'Pct_Comb09_LOADED' ...
+    'rFD_REST', 'rFD_PACED', 'rFD_LOADED' };
 
 isHC  = T_runs.Group == "Healthy Control";
 isDM1 = T_runs.Group == "DM1_Patient";
@@ -202,14 +210,14 @@ T_group.DM1_Max    = zeros(nM, 1);
 
 for k = 1:nM
     v = T_runs.(summaryVars{k});
-    T_group.HC_Mean(k)    = round(mean(v(isHC),       'omitnan'), 2);
-    T_group.HC_SD(k)      = round(std(v(isHC),     0, 'omitnan'), 2);
-    T_group.HC_Median(k)  = round(median(v(isHC),     'omitnan'), 2);
-    T_group.HC_Max(k)     = round(max(v(isHC),    [], 'omitnan'), 2);
-    T_group.DM1_Mean(k)   = round(mean(v(isDM1),      'omitnan'), 2);
-    T_group.DM1_SD(k)     = round(std(v(isDM1),    0, 'omitnan'), 2);
-    T_group.DM1_Median(k) = round(median(v(isDM1),    'omitnan'), 2);
-    T_group.DM1_Max(k)    = round(max(v(isDM1),   [], 'omitnan'), 2);
+    T_group.HC_Mean(k)    = round(mean(v(isHC),       'omitnan'), 4);
+    T_group.HC_SD(k)      = round(std(v(isHC),     0, 'omitnan'), 4);
+    T_group.HC_Median(k)  = round(median(v(isHC),     'omitnan'), 4);
+    T_group.HC_Max(k)     = round(max(v(isHC),    [], 'omitnan'), 4);
+    T_group.DM1_Mean(k)   = round(mean(v(isDM1),      'omitnan'), 4);
+    T_group.DM1_SD(k)     = round(std(v(isDM1),    0, 'omitnan'), 4);
+    T_group.DM1_Median(k) = round(median(v(isDM1),    'omitnan'), 4);
+    T_group.DM1_Max(k)    = round(max(v(isDM1),   [], 'omitnan'), 4);
 end
 
 fprintf('\n=== GROUP SUMMARY (HC: n = %d runs | DM1: n = %d runs) ===\n', sum(isHC), sum(isDM1));
