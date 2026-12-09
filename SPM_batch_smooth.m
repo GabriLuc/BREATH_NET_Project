@@ -15,12 +15,6 @@ boldRun2 = fullfile(baseDir, 'sub-h017_ses-mri01_task-BREATH_acq-MB6fMRI20isoTR1
 fwhm   = [6 6 6];
 prefix = 's6';
 
-% Remove any old 1-frame smoothed files so SPM writes clean full 4D NIfTIs
-oldS1 = fullfile(baseDir, [prefix, 'sub-h017_ses-mri01_task-BREATH_acq-MB6fMRI20isoTR1000TE34_dir-AP_run-1_space-MNI152NLin6Asym_res-2_desc-preproc_bold.nii']);
-oldS2 = fullfile(baseDir, [prefix, 'sub-h017_ses-mri01_task-BREATH_acq-MB6fMRI20isoTR1000TE34_dir-AP_run-2_space-MNI152NLin6Asym_res-2_desc-preproc_bold.nii']);
-if exist(oldS1, 'file'), delete(oldS1); end
-if exist(oldS2, 'file'), delete(oldS2); end
-
 % Expand ALL 4D frames for both runs
 framesRun1 = cellstr(spm_select('expand', boldRun1));
 framesRun2 = cellstr(spm_select('expand', boldRun2));
