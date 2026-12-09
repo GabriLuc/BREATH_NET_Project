@@ -9,7 +9,7 @@ clear matlabbatch;
 spm('defaults', 'FMRI');
 spm_jobman('initcfg');
 
-baseDir = 'P:\3024015.01\derivatives\first_level_analysis_test_subh017';
+baseDir = 'project/3024015.01/derivatives/first_level_analysis_test_subh017';
 glmDir  = fullfile(baseDir, 'GLM_fdRaw09');
 if ~exist(glmDir, 'dir'), mkdir(glmDir); end
 

@@ -8,7 +8,7 @@ clear matlabbatch;
 spm('defaults', 'FMRI');
 spm_jobman('initcfg');
 
-baseDir  = 'P:\3024015.01\derivatives\first_level_analysis_test_subh017';
+baseDir  = 'project/3024015.01/derivatives/first_level_analysis_test_subh017';
 boldRun1 = fullfile(baseDir, 'sub-h017_ses-mri01_task-BREATH_acq-MB6fMRI20isoTR1000TE34_dir-AP_run-1_space-MNI152NLin6Asym_res-2_desc-preproc_bold.nii');
 boldRun2 = fullfile(baseDir, 'sub-h017_ses-mri01_task-BREATH_acq-MB6fMRI20isoTR1000TE34_dir-AP_run-2_space-MNI152NLin6Asym_res-2_desc-preproc_bold.nii');
 
