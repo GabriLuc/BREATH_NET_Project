@@ -22,11 +22,17 @@ if exist('PIPELINE_CONFIG', 'var') && isstruct(PIPELINE_CONFIG)
     outputBaseDir       = PIPELINE_CONFIG.derivativesDir;
     physioTxtFs         = PIPELINE_CONFIG.physioTxtFs;
     showFiguresOnScreen = PIPELINE_CONFIG.showFiguresOnScreen;
+    if isfield(PIPELINE_CONFIG, 'subjectFilter')
+        subjectFilter   = char(string(PIPELINE_CONFIG.subjectFilter));
+    else
+        subjectFilter   = '';
+    end
 else
     rootDataDir         = pwd;
     outputBaseDir       = 'P:\3024015.01\derivatives\BM_output';
     physioTxtFs         = 1000;   % Sampling rate (Hz) for Custom .txt exports (set to fs for native 10 kHz)
     showFiguresOnScreen = false;
+    subjectFilter       = '';
 end
 
 % BIOPAC & MRI acquisition parameters
@@ -72,10 +78,17 @@ end
 %  STEP 2. AUTOMATED FILE DISCOVERY & MISSING _orig FILE DERIVATION
 %  ========================================================================
 
-allStandardMatFiles = dir(fullfile(rootDataDir, '**', 'Biopac_sess*.mat'));
+searchRoot = rootDataDir;
+if ~isempty(subjectFilter)
+    subCandidate = fullfile(rootDataDir, subjectFilter);
+    assert(exist(subCandidate, 'dir') == 7, 'Subject folder not found: %s', subCandidate);
+    searchRoot = subCandidate;
+end
+
+allStandardMatFiles = dir(fullfile(searchRoot, '**', 'Biopac_sess*.mat'));
 
 if isempty(allStandardMatFiles)
-    error('No Biopac_sess*.mat files found under: %s', rootDataDir);
+    error('No Biopac_sess*.mat files found under: %s', searchRoot);
 end
 
 fprintf('Inspecting %d BIOPAC session file(s) for missing _orig files...\n', numel(allStandardMatFiles));
@@ -123,9 +136,9 @@ end
 %  STEP 3. GATHER ALL _orig FILES & RUN BATCH PROCESSING
 %  ========================================================================
 
-biopacFiles = dir(fullfile(rootDataDir, '**', '*_orig*.mat'));
+biopacFiles = dir(fullfile(searchRoot, '**', '*_orig*.mat'));
 if isempty(biopacFiles)
-    error('No Biopac_sess*_orig.mat files found or generated under: %s', rootDataDir);
+    error('No Biopac_sess*_orig.mat files found or generated under: %s', searchRoot);
 end
 
 fprintf('Total _orig BIOPAC recording file(s) ready: %d\n', numel(biopacFiles));

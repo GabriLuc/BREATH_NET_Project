@@ -34,11 +34,23 @@ if exist('PIPELINE_CONFIG', 'var') && isstruct(PIPELINE_CONFIG)
     bidsRootDir         = PIPELINE_CONFIG.bidsRootDir;
     targetCardiacFs     = PIPELINE_CONFIG.physioTxtFs;
     showFiguresOnScreen = PIPELINE_CONFIG.showFiguresOnScreen;
+    if isfield(PIPELINE_CONFIG, 'subjectFilter')
+        subjectFilter   = char(string(PIPELINE_CONFIG.subjectFilter));
+    else
+        subjectFilter   = '';
+    end
+    if isfield(PIPELINE_CONFIG, 'writeMasterExcels')
+        writeMasterExcels = logical(PIPELINE_CONFIG.writeMasterExcels);
+    else
+        writeMasterExcels = isempty(subjectFilter);
+    end
 else
     derivativesDir      = 'P:\3024015.01\derivatives\BM_output';
     bidsRootDir         = 'P:\3024015.01\bids_field_maps2';
     targetCardiacFs     = 1000;   % Match BIOPAC PhysIO Custom .txt (1000 Hz -> sampling_interval = 0.001)
     showFiguresOnScreen = false;
+    subjectFilter       = '';
+    writeMasterExcels   = true;
 end
 
 % Priority order for locating the cardiac column inside BIDS .json "Columns"
@@ -58,9 +70,15 @@ if ~exist(derivativesDir, 'dir')
     error('derivativesDir does not exist: %s', derivativesDir);
 end
 
-alignedFiles = dir(fullfile(derivativesDir, '**', '*_Aligned_For_BM.mat'));
+if isempty(subjectFilter)
+    searchDerivDir = derivativesDir;
+else
+    searchDerivDir = fullfile(derivativesDir, subjectFilter);
+end
+
+alignedFiles = dir(fullfile(searchDerivDir, '**', '*_Aligned_For_BM.mat'));
 if isempty(alignedFiles)
-    error('No *_Aligned_For_BM.mat files found under %s. Run lagEst_Align.m first.', derivativesDir);
+    error('No *_Aligned_For_BM.mat files found under %s. Run lagEst_Align.m first.', searchDerivDir);
 end
 
 fprintf('Found %d aligned run file(s) in:\n  %s\n', numel(alignedFiles), derivativesDir);
@@ -129,6 +147,7 @@ for iFile = 1:numel(alignedFiles)
             warning('No run-matched Siemens *_physio.tsv(.gz) found for %s under %s.', ...
                 runID, fullfile(bidsRootDir, subjectID));
             qcRow = makeMissingCardiacQC(subjectID, groupLabel, runNumber, runID);
+            writetable(struct2table(qcRow), fullfile(runOutputDir, sprintf('%s_Siemens_Cardiac_QC.csv', runID)));
             masterCardiacQC = [masterCardiacQC; struct2table(qcRow)]; %#ok<AGROW>
             continue;
         end
@@ -303,6 +322,7 @@ for iFile = 1:numel(alignedFiles)
         qcRow.Flag_AbnormalHR      = flag_AbnormalHR;
         qcRow.NEEDS_MANUAL_CHECK   = needsCheck;
 
+        writetable(struct2table(qcRow), fullfile(runOutputDir, sprintf('%s_Siemens_Cardiac_QC.csv', runID)));
         masterCardiacQC = [masterCardiacQC; struct2table(qcRow)]; %#ok<AGROW>
         fprintf('SUCCESS: Saved %s (Est HR = %.1f bpm)\n', outTxtPath, estHR_bpm);
 
@@ -315,7 +335,7 @@ end
 %  STEP 4. EXPORT MASTER SIEMENS CARDIAC QC EXCEL
 %  ========================================================================
 
-if ~isempty(masterCardiacQC)
+if writeMasterExcels && ~isempty(masterCardiacQC)
     qcExcelPath = fullfile(derivativesDir, 'Master_Siemens_Cardiac_QC.xlsx');
     if exist(qcExcelPath, 'file')
         delete(qcExcelPath);

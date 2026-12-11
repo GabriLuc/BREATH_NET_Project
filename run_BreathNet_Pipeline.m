@@ -39,14 +39,19 @@ else
     PIPELINE_CONFIG.breathmetricsDir = '/project/3024015.01/MATLAB/Gabri_Toolbox_Folder/breathmetrics';
 end
 
-% 5. Shared PhysIO sampling rate (1000 Hz for both BIOPAC Volume/Flow and Siemens Cardiac)
+% 5. Optional single-subject filter (auto-reads SUBJECT_FILTER env var for HPC Slurm arrays
+%    or single-subject reruns; leave '' to process all subjects sequentially)
+PIPELINE_CONFIG.subjectFilter       = strtrim(getenv('SUBJECT_FILTER'));
+PIPELINE_CONFIG.writeMasterExcels   = isempty(PIPELINE_CONFIG.subjectFilter);
+
+% 6. Shared PhysIO sampling rate (1000 Hz for both BIOPAC Volume/Flow and Siemens Cardiac)
 PIPELINE_CONFIG.physioTxtFs         = 1000;
 
-% 6. Figure visibility during batch execution (false = faster, runs silently)
+% 7. Figure visibility during batch execution (false = faster, runs silently)
 PIPELINE_CONFIG.showFiguresOnScreen = false;
 
-% 7. Choose which pipeline stages to run
-runStage1_LagAlign       = true; % Script 1: BIOPAC lag correction, MRI alignment & PhysIO Volume/Flow
+% 8. Choose which pipeline stages to run
+runStage1_LagAlign       = true; % Script 1: BIOPAC lag correction, MRI alignment & PhysIO Volume
 runStage2_SiemensCardiac = true; % Script 2: Siemens BIDS PULS alignment at 1000 Hz for PhysIO
 runStage3_BreathMetrics  = true; % Script 3: Event merging, BreathMetrics & final statistics Excel
 
@@ -65,6 +70,12 @@ fprintf('STARTING BREATHNET MASTER PIPELINE\n');
 fprintf('  Raw BIOPAC root : %s\n', PIPELINE_CONFIG.rawBiopacDir);
 fprintf('  BIDS root       : %s\n', PIPELINE_CONFIG.bidsRootDir);
 fprintf('  Outputs root    : %s\n', PIPELINE_CONFIG.derivativesDir);
+if isempty(PIPELINE_CONFIG.subjectFilter)
+    fprintf('  Subject filter  : ALL subjects (Master Excels WILL be written)\n');
+else
+    fprintf('  Subject filter  : %s ONLY (run merge_BreathNet_MasterExcels.m after array)\n', ...
+        PIPELINE_CONFIG.subjectFilter);
+end
 fprintf('========================================================================\n');
 
 if runStage1_LagAlign

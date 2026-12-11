@@ -34,11 +34,23 @@ if exist('PIPELINE_CONFIG', 'var') && isstruct(PIPELINE_CONFIG)
     derivativesDir      = PIPELINE_CONFIG.derivativesDir;
     bidsEventsRootDir   = PIPELINE_CONFIG.bidsRootDir;
     showFiguresOnScreen = PIPELINE_CONFIG.showFiguresOnScreen;
+    if isfield(PIPELINE_CONFIG, 'subjectFilter')
+        subjectFilter   = char(string(PIPELINE_CONFIG.subjectFilter));
+    else
+        subjectFilter   = '';
+    end
+    if isfield(PIPELINE_CONFIG, 'writeMasterExcels')
+        writeMasterExcels = logical(PIPELINE_CONFIG.writeMasterExcels);
+    else
+        writeMasterExcels = isempty(subjectFilter);
+    end
 else
     breathmetricsDir    = 'C:\Users\Z531210\BREATH_NET_toolkits\breathmetrics';
     derivativesDir      = 'P:\3024015.01\derivatives\BM_output';
     bidsEventsRootDir   = 'P:\3024015.01\bids_field_maps2';
     showFiguresOnScreen = false;
+    subjectFilter       = '';
+    writeMasterExcels   = true;
 end
 
 % Add BreathMetrics toolbox + breathmetrics_functions/ subfolder to MATLAB path
@@ -84,9 +96,15 @@ if ~exist(derivativesDir, 'dir')
     error('derivativesDir does not exist: %s', derivativesDir);
 end
 
-alignedFiles = dir(fullfile(derivativesDir, '**', '*_Aligned_For_BM.mat'));
+if isempty(subjectFilter)
+    searchDerivDir = derivativesDir;
+else
+    searchDerivDir = fullfile(derivativesDir, subjectFilter);
+end
+
+alignedFiles = dir(fullfile(searchDerivDir, '**', '*_Aligned_For_BM.mat'));
 if isempty(alignedFiles)
-    error('No *_Aligned_For_BM.mat files found under %s. Run Script 1 (lagEst_Align.m) first.', derivativesDir);
+    error('No *_Aligned_For_BM.mat files found under %s. Run Script 1 (lagEst_Align.m) first.', searchDerivDir);
 end
 
 fprintf('Found %d aligned run file(s) in:\n  %s\n', numel(alignedFiles), derivativesDir);
@@ -417,6 +435,9 @@ for iFile = 1:numel(alignedFiles)
             'bmObj', 'processingInfo', 'breathTable', ...
             'blockSummary', 'conditionSummary', '-v7.3');
 
+        % Save per-run QC CSV (enables safe parallel Slurm array merging later)
+        writetable(struct2table(processingInfo), fullfile(bmOutputDir, sprintf('%s_BreathNet_QC.csv', runID)));
+
         masterQCTable = [masterQCTable; struct2table(processingInfo)]; %#ok<AGROW>
         fprintf('SUCCESS: BreathMetrics outputs saved to %s\n', bmOutputDir);
 
@@ -429,39 +450,45 @@ end
 %  STEP 4. EXPORT FINAL MASTER EXCEL FOR STATISTICS
 %  ========================================================================
 
-condOrder = {'REST', 'PACED', 'LOADED'};
+if writeMasterExcels
+    condOrder = {'REST', 'PACED', 'LOADED'};
 
-% Sheet 1: Subject x Run x Condition (6 rows/subject: 3 conditions x 2 runs)
-if ~isempty(masterConditionTable)
-    presentCats = categories(masterConditionTable.Condition);
-    orderedCats = [condOrder(ismember(condOrder, presentCats)), setdiff(presentCats', condOrder, 'stable')];
-    masterConditionTable.Condition = reordercats(masterConditionTable.Condition, orderedCats);
-    masterConditionTable = sortrows(masterConditionTable, {'SubjectID', 'Run', 'Condition'});
-end
+    % Sheet 1: Subject x Run x Condition (6 rows/subject: 3 conditions x 2 runs)
+    if ~isempty(masterConditionTable)
+        presentCats = categories(masterConditionTable.Condition);
+        orderedCats = [condOrder(ismember(condOrder, presentCats)), setdiff(presentCats', condOrder, 'stable')];
+        masterConditionTable.Condition = reordercats(masterConditionTable.Condition, orderedCats);
+        masterConditionTable = sortrows(masterConditionTable, {'SubjectID', 'Run', 'Condition'});
+    end
 
+    % Write clean single-sheet Master Statistics Excel ready for statistical software
+    masterStatsExcel = fullfile(derivativesDir, 'Master_Statistics_Subject_Run_Condition.xlsx');
+    if exist(masterStatsExcel, 'file')
+        delete(masterStatsExcel);
+    end
+    if ~isempty(masterConditionTable)
+        writetable(masterConditionTable, masterStatsExcel, 'Sheet', 'Subject_Run_Condition');
+    end
 
-% Write clean single-sheet Master Statistics Excel ready for statistical software
-masterStatsExcel = fullfile(derivativesDir, 'Master_Statistics_Subject_Run_Condition.xlsx');
-if exist(masterStatsExcel, 'file')
-    delete(masterStatsExcel);
-end
-if ~isempty(masterConditionTable)
-    writetable(masterConditionTable, masterStatsExcel, 'Sheet', 'Subject_Run_Condition');
-end
+    % Write combined Part 1 (lag/trigger) + Part 2 (BreathMetrics) QC Flags to one Excel file
+    masterQCExcel = fullfile(derivativesDir, 'Master_BreathNet_QC.xlsx');
+    if exist(masterQCExcel, 'file')
+        delete(masterQCExcel);
+    end
+    if ~isempty(masterQCTable)
+        writetable(masterQCTable, masterQCExcel, 'Sheet', 'QC_Flags');
+    end
 
-% Write combined Part 1 (lag/trigger) + Part 2 (BreathMetrics) QC Flags to one Excel file
-masterQCExcel = fullfile(derivativesDir, 'Master_BreathNet_QC.xlsx');
-if exist(masterQCExcel, 'file')
-    delete(masterQCExcel);
+    fprintf('\n================================================================\n');
+    fprintf('SCRIPT 2 COMPLETE! Master Excel files saved to:\n  Stats : %s\n  QC    : %s\n', ...
+        masterStatsExcel, masterQCExcel);
+    fprintf('================================================================\n');
+else
+    fprintf('\n================================================================\n');
+    fprintf('SCRIPT 2 COMPLETE for %s (Master Excel skipped in parallel mode).\n', subjectFilter);
+    fprintf('  Run merge_BreathNet_MasterExcels.m once all subjects finish.\n');
+    fprintf('================================================================\n');
 end
-if ~isempty(masterQCTable)
-    writetable(masterQCTable, masterQCExcel, 'Sheet', 'QC_Flags');
-end
-
-fprintf('\n================================================================\n');
-fprintf('SCRIPT 2 COMPLETE! Master Excel files saved to:\n  Stats : %s\n  QC    : %s\n', ...
-    masterStatsExcel, masterQCExcel);
-fprintf('================================================================\n');
 
 %% ========================================================================
 %  LOCAL HELPER FUNCTIONS
