@@ -63,16 +63,6 @@ baselineCorrectionMethod = 'sliding'; % 60 s sliding-window baseline drift remov
 simplify                 = 1;         % Enforce matched inhale/exhale pairs
 verbose                  = 0;
 
-% --- 1D. Block assignment rule for breath morphology & GLM Condition labels ---
-%   'onset_in_block'       : Inhale onset in [onset, end_time) — includes breaths starting
-%                            inside the block even if exhalation finishes slightly after
-%   'majority_overlap'     : >= 50% of breath [InhaleOnset, ExhaleOffset] lies inside block
-%   'inspiration_in_block' : Complete inhale [InhaleOnset, InhaleOffset] lies inside block
-%   'strict'               : Complete breath [InhaleOnset, ExhaleOffset] lies inside block
-% NOTE: NumberOfBreaths and BreathingRate ALWAYS use onset-in-block [onset, end_time)
-%       so counts and rates stay unbiased even if you change morphologyAssignmentRule.
-morphologyAssignmentRule = 'onset_in_block';
-
 % --- 1E. Figure visibility ---
 if showFiguresOnScreen
     figVisibility = 'on';
@@ -104,7 +94,6 @@ fprintf('BIDS events root:\n  %s\n', bidsEventsRootDir);
 
 % Master tables accumulated across all subjects and runs
 masterQCTable        = table();
-masterBlockTable     = table(); % In-memory accumulator used to build pooled condition summary
 masterConditionTable = table(); % 6 rows/subject (3 conditions x 2 runs) for final stats
 
 %% ========================================================================
@@ -283,52 +272,29 @@ for iFile = 1:numel(alignedFiles)
         flag_EventsMissing = isempty(events) || isempty(selectedTsvPath);
 
         if ~flag_EventsMissing
-            events = sortrows(events, 'onset');
+            events            = sortrows(events, 'onset');
             events.trial_type = categorical(events.trial_type);
             events.block      = (1:height(events))';
             events.end_time   = events.onset + events.duration;
             nBlocks           = height(events);
 
-            breathSpan = max(breathTable.ExhaleOffsetTime_s - breathTable.InhaleOnsetTime_s, eps);
-
             % Assign each breath to a block & condition (for both condition tables and GLM stratification)
-            breathTable.Block_Onset     = nan(nCompleteBreaths, 1);
             breathTable.Block           = nan(nCompleteBreaths, 1);
             breathTable.Condition       = categorical(repmat("UNASSIGNED", nCompleteBreaths, 1));
             breathTable.CrossesBlockEnd = false(nCompleteBreaths, 1);
+            breathTable.IBI_s           = nan(nCompleteBreaths, 1);
 
             for b = 1:nBlocks
                 bStart = events.onset(b);
                 bEnd   = events.end_time(b);
 
-                % Unbiased onset-in-block rule [onset, end_time) used for breath counting & rate
-                startsInBlock = breathTable.InhaleOnsetTime_s >= bStart & ...
-                                breathTable.InhaleOnsetTime_s <  bEnd;
-                breathTable.Block_Onset(startsInBlock) = events.block(b);
-
-                % Configurable morphology/condition rule
-                switch lower(morphologyAssignmentRule)
-                    case 'onset_in_block'
-                        inBlock = startsInBlock;
-                    case 'majority_overlap'
-                        overlap_s = max(0, min(bEnd, breathTable.ExhaleOffsetTime_s) - max(bStart, breathTable.InhaleOnsetTime_s));
-                        inBlock   = ((overlap_s ./ breathSpan) >= 0.5) & isnan(breathTable.Block);
-                    case 'inspiration_in_block'
-                        inBlock = breathTable.InhaleOnsetTime_s  >= bStart & ...
-                                  breathTable.InhaleOffsetTime_s <= bEnd;
-                    case 'strict'
-                        inBlock = breathTable.InhaleOnsetTime_s  >= bStart & ...
-                                  breathTable.ExhaleOffsetTime_s <= bEnd;
-                    otherwise
-                        error('Unknown morphologyAssignmentRule: %s', morphologyAssignmentRule);
-                end
+                inBlock = breathTable.InhaleOnsetTime_s >= bStart & ...
+                          breathTable.InhaleOnsetTime_s < bEnd;
 
                 breathTable.Block(inBlock)           = events.block(b);
                 breathTable.Condition(inBlock)       = events.trial_type(b);
                 breathTable.CrossesBlockEnd(inBlock) = breathTable.ExhaleOffsetTime_s(inBlock) > bEnd;
             end
-
-            breathTable_blocks = breathTable(~isnan(breathTable.Block), :);
 
             % --- Block-by-block breath counts & breathing rates ---
             nBreathsPerBlock = zeros(nBlocks, 1);
@@ -336,20 +302,23 @@ for iFile = 1:numel(alignedFiles)
             brIBI_bpm        = nan(nBlocks, 1);
 
             for b = 1:nBlocks
-                idxOnset = find(breathTable.Block_Onset == events.block(b));
+                idxOnset = find(breathTable.Block == events.block(b));
                 nBreathsPerBlock(b) = numel(idxOnset);
-
-                % Compute IBI only across consecutive breaths (skips gaps if a mid-run breath was dropped)
+            
+            % Compute IBI only across consecutive breaths 
                 if numel(idxOnset) >= 2
-                    ibis     = diff(breathTable.InhaleOnsetTime_s(idxOnset));
+                    ibis = diff(breathTable.InhaleOnsetTime_s (idxOnset));
                     isConsec = (diff(breathTable.RawBreathIndex(idxOnset)) == 1);
                     validIBI = ibis(isConsec);
-                    if ~isempty(validIBI)
+                    breathTable.IBI_s(idxOnset(find(isConsec) + 1)) = validIBI;
+                    if ~isempty (validIBI)
                         meanIBI_s(b) = mean(validIBI, 'omitnan');
                         brIBI_bpm(b) = 60 / meanIBI_s(b);
                     end
                 end
             end
+                 
+            breathTable_blocks = breathTable(~isnan(breathTable.Block), :);
 
             blockBase = table( ...
                 repmat(string(subjectID), nBlocks, 1), repmat(groupLabel, nBlocks, 1), ...
@@ -374,20 +343,46 @@ for iFile = 1:numel(alignedFiles)
                 end
             end
 
-            % Per-run Condition Summary (3 rows per run: REST, PACED, LOADED; mean & SD across blocks)
-            blockMetricCols  = blockSummary.Properties.VariableNames(9:end);
-            conditionSummary = groupsummary(blockSummary, {'SubjectID', 'Group', 'Run', 'RunID', 'Condition'}, ...
-                {'mean', 'std'}, blockMetricCols);
-            conditionSummary.Properties.VariableNames{'GroupCount'} = 'N_Blocks';
+                        % Per-run Condition Summary (3 rows/run: REST, PACED, LOADED; breath-level Mean & SD)
+            condList = categories(events.trial_type);
+            condRows = [];
+            for cIdx = 1:numel(condList)
+                cStr   = string(condList{cIdx});
+                bMask  = (string(events.trial_type) == cStr);
+                brMask = (string(breathTable_blocks.Condition) == cStr);
+
+                cRow = struct();
+                cRow.SubjectID               = string(subjectID);
+                cRow.Group                   = groupLabel;
+                cRow.Run                     = runNumber;
+                cRow.RunID                   = string(runID);
+                cRow.Condition               = categorical(cStr);
+                cRow.N_Blocks                = sum(bMask);
+                cRow.TotalBreaths            = sum(brMask);
+                cRow.BreathingRate_count_bpm = (sum(brMask) / sum(events.duration(bMask))) * 60;
+
+                ibiVals                      = breathTable_blocks.IBI_s(brMask);
+                cRow.Mean_IBI_s              = mean(ibiVals, 'omitnan');
+                cRow.BreathSD_IBI_s          = std(ibiVals, 0, 'omitnan');
+                cRow.BreathingRate_IBI_bpm   = 60 / cRow.Mean_IBI_s;
+
+                for vIdx = 1:numel(breathMetricVars)
+                    vName = breathMetricVars{vIdx};
+                    vals  = breathTable_blocks.(vName)(brMask);
+                    cRow.(['Mean_' vName])     = mean(vals, 'omitnan');
+                    cRow.(['BreathSD_' vName]) = std(vals, 0, 'omitnan');
+                end
+                condRows = [condRows; cRow]; %#ok<AGROW>
+            end
+            conditionSummary = struct2table(condRows);
 
             writetable(blockSummary,     fullfile(bmOutputDir, sprintf('%s_Block_Summary.csv', runID)));
             writetable(conditionSummary, fullfile(bmOutputDir, sprintf('%s_Condition_Summary.csv', runID)));
-            masterBlockTable     = [masterBlockTable;     blockSummary];     %#ok<AGROW>
             masterConditionTable = [masterConditionTable; conditionSummary]; %#ok<AGROW>
 
             % Figure 5: Visual inspection of breath-to-block assignment
             fig5Path = fullfile(bmOutputDir, sprintf('%s_Fig5_BM_BreathAssignment', runID));
-            saveBreathAssignmentFigure(bmObj, breathTable, events, runID, morphologyAssignmentRule, figVisibility, fig5Path);
+            saveBreathAssignmentFigure(bmObj, breathTable, events, runID, 'onset_in_block', figVisibility, fig5Path);
         else
             warning('No run-matched *_events.tsv or *_events_merged.tsv file found for %s under %s.', ...
                 runID, fullfile(bidsEventsRootDir, subjectID));
@@ -407,7 +402,7 @@ for iFile = 1:numel(alignedFiles)
         processingInfo = lagTriggerInfo;
         processingInfo.Target_Fs_Hz           = fs_small;
         processingInfo.AntiAliasing_Applied   = useAntiAliasing;
-        processingInfo.Morphology_Rule        = string(morphologyAssignmentRule);
+        processingInfo.Morphology_Rule        = "onset_in_block";
         processingInfo.Raw_Breaths            = nRawBreaths;
         processingInfo.Complete_Breaths       = nCompleteBreaths;
         processingInfo.HF_Noise_Ratio         = hfNoiseRatio;
@@ -444,21 +439,8 @@ if ~isempty(masterConditionTable)
     masterConditionTable = sortrows(masterConditionTable, {'SubjectID', 'Run', 'Condition'});
 end
 
-% Sheet 2: Subject x Condition Pooled across both runs (3 rows/subject)
-subjectPooledCondTable = table();
-if ~isempty(masterBlockTable)
-    varsToAggregate = masterBlockTable.Properties.VariableNames(9:end);
-    subjectPooledCondTable = groupsummary(masterBlockTable, ...
-        {'SubjectID', 'Group', 'Condition'}, {'mean', 'std'}, varsToAggregate);
-    subjectPooledCondTable.Properties.VariableNames{'GroupCount'} = 'N_Blocks';
 
-    presentCats = categories(subjectPooledCondTable.Condition);
-    orderedCats = [condOrder(ismember(condOrder, presentCats)), setdiff(presentCats', condOrder, 'stable')];
-    subjectPooledCondTable.Condition = reordercats(subjectPooledCondTable.Condition, orderedCats);
-    subjectPooledCondTable = sortrows(subjectPooledCondTable, {'SubjectID', 'Condition'});
-end
-
-% Write single Master Excel file ready for statistical software
+% Write clean single-sheet Master Statistics Excel ready for statistical software
 masterStatsExcel = fullfile(derivativesDir, 'Master_Statistics_Subject_Run_Condition.xlsx');
 if exist(masterStatsExcel, 'file')
     delete(masterStatsExcel);
@@ -466,15 +448,19 @@ end
 if ~isempty(masterConditionTable)
     writetable(masterConditionTable, masterStatsExcel, 'Sheet', 'Subject_Run_Condition');
 end
-if ~isempty(subjectPooledCondTable)
-    writetable(subjectPooledCondTable, masterStatsExcel, 'Sheet', 'Subject_Condition_Pooled');
+
+% Write BreathMetrics QC Flags to a separate Excel file (consistent with Part 1 & Cardiac QC)
+masterQCExcel = fullfile(derivativesDir, 'Master_Part2_BreathMetrics_QC.xlsx');
+if exist(masterQCExcel, 'file')
+    delete(masterQCExcel);
 end
 if ~isempty(masterQCTable)
-    writetable(masterQCTable, masterStatsExcel, 'Sheet', 'QC_Flags');
+    writetable(masterQCTable, masterQCExcel, 'Sheet', 'QC_Flags');
 end
 
 fprintf('\n================================================================\n');
-fprintf('SCRIPT 2 COMPLETE! Final statistics Excel saved to:\n  %s\n', masterStatsExcel);
+fprintf('SCRIPT 2 COMPLETE! Master Excel files saved to:\n  Stats : %s\n  QC    : %s\n', ...
+    masterStatsExcel, masterQCExcel);
 fprintf('================================================================\n');
 
 %% ========================================================================
