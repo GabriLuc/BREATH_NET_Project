@@ -449,8 +449,8 @@ if ~isempty(masterConditionTable)
     writetable(masterConditionTable, masterStatsExcel, 'Sheet', 'Subject_Run_Condition');
 end
 
-% Write BreathMetrics QC Flags to a separate Excel file (consistent with Part 1 & Cardiac QC)
-masterQCExcel = fullfile(derivativesDir, 'Master_Part2_BreathMetrics_QC.xlsx');
+% Write combined Part 1 (lag/trigger) + Part 2 (BreathMetrics) QC Flags to one Excel file
+masterQCExcel = fullfile(derivativesDir, 'Master_BreathNet_QC.xlsx');
 if exist(masterQCExcel, 'file')
     delete(masterQCExcel);
 end

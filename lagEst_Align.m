@@ -3,10 +3,9 @@
 %  Study: Unravelling the Neural Network of Breathing (BreathNet / DM1)
 %  ========================================================================
 %  Outputs per subject & run (in <outputBaseDir>/<subjectID>/run-X/):
-%    1. <runID>_BiopacMat_PhysIO.mat   -> Ready for TAPAS PhysIO ('Biopac_Mat')
-%    2. <runID>_PhysIO_Custom_*.txt    -> Ready for TAPAS PhysIO ('Custom')
-%    3. <runID>_Aligned_For_BM.mat     -> Handoff input for Script 2
-%    4. Diagnostic figures (Fig 1-3)   -> .png and .fig
+%    1. <runID>_PhysIO_Custom_Volume_1000Hz.txt -> Ready for TAPAS PhysIO ('Custom' RESP)
+%    2. <runID>_Aligned_For_BM.mat              -> Full aligned 10 kHz archive for BreathMetrics & PETCO2
+%    3. Diagnostic figures (Fig 1-3)            -> .png and .fig
 %  ========================================================================
 
 if ~exist('PIPELINE_CONFIG', 'var')
@@ -58,9 +57,9 @@ minimumDelay_s    = 6;
 maximumDelay_s    = 18;
 useCommonGasDelay = false;      % false = separate O2 and CO2 delays
 
-% TAPAS PhysIO export settings
-exportPhysioCustomTxt = true;   % Export single-column .txt files ('Custom' vendor: Flow, Volume, O2, CO2)
-fillTrailingGasNaNs   = false;  % Set true if feeding O2/CO2 directly into PhysIO (replaces trailing lag NaNs)
+% TAPAS PhysIO export setting (exports only Volume_1000Hz.txt for respiratory RETROICOR;
+% all aligned 10 kHz channels [Flow, O2, CO2, Balloon, Trigger] are archived in *_Aligned_For_BM.mat)
+exportPhysioVolumeTxt = true;
 
 % Figure visibility during batch run
 if showFiguresOnScreen
@@ -130,7 +129,6 @@ if isempty(biopacFiles)
 end
 
 fprintf('Total _orig BIOPAC recording file(s) ready: %d\n', numel(biopacFiles));
-masterLagTriggerQC = table();
 
 for iFile = 1:numel(biopacFiles)
 
@@ -483,54 +481,19 @@ for iFile = 1:numel(biopacFiles)
         savefig(fig3, [fig3Path '.fig']);
 
         %% ----------------------------------------------------------------
-        %  5. EXPORT PHYSIO TOOLBOX READY FILES
+        %  5. EXPORT TAPAS PHYSIO RESPIRATORY VOLUME (.txt at 1000 Hz)
         %  ----------------------------------------------------------------
-        % Optional trailing NaN fill for gas channels in PhysIO exports only
-        O2_physio  = O2_aligned;
-        CO2_physio = CO2_aligned;
-        if fillTrailingGasNaNs
-            O2_physio  = fillmissing(O2_physio,  'nearest');
-            CO2_physio = fillmissing(CO2_physio, 'nearest');
-        end
-
-        % (A) TAPAS PhysIO 'Biopac_Mat' format (.mat) at native 10,000 Hz
-        %     Columns: 1=Flow, 2=O2, 3=CO2, [4=Balloon], last=MRI_Trigger
-        if hasBalloon
-            data   = [flow_aligned, O2_physio, CO2_physio, balloon_aligned, trigger_aligned];
-            labels = char({'Flow', 'O2', 'CO2', 'Balloon', 'MRI_Trigger'});
-            units  = char({'L/s', '%', '%', 'a.u.', 'V'});
-        else
-            data   = [flow_aligned, O2_physio, CO2_physio, trigger_aligned];
-            labels = char({'Flow', 'O2', 'CO2', 'MRI_Trigger'});
-            units  = char({'L/s', '%', '%', 'V'});
-        end
-        isi          = isi_ms;
-        isi_units    = 'ms';
-        start_sample = 0;
-
-        biopacPhysioPath = fullfile(physioOutputDir, sprintf('%s_BiopacMat_PhysIO.mat', runID));
-        save(biopacPhysioPath, 'data', 'isi', 'isi_units', 'labels', 'units', 'start_sample', '-v7.3');
-
-        % (B) TAPAS PhysIO 'Custom' format (anti-aliased single-column .txt files)
-        %     Note: For RETROICOR in TAPAS PhysIO, Volume (integrated, high-pass filtered
-        %     airflow) matches the lung-expansion phase assumption better than raw airflow.
-        if exportPhysioCustomTxt
+        %  For RETROICOR in TAPAS PhysIO, Volume (integrated, zero-phase 0.03 Hz
+        %  high-pass filtered airflow) matches the lung-expansion phase assumption
+        %  (Glover et al., 2000; Kasper et al., 2017). All raw aligned 10 kHz
+        %  channels (Flow, O2, CO2, Balloon, Trigger) are saved in *_Aligned_For_BM.mat.
+        if exportPhysioVolumeTxt
             if useAntiAliasing
                 [flow_txt, physioFs_actual] = safeResample(flow_aligned, fs, physioTxtFs, false);
-                [O2_txt,   ~]               = safeResample(O2_physio,    fs, physioTxtFs, ~fillTrailingGasNaNs);
-                [CO2_txt,  ~]               = safeResample(CO2_physio,   fs, physioTxtFs, ~fillTrailingGasNaNs);
-                if hasBalloon
-                    [balloon_txt, ~]        = safeResample(balloon_aligned, fs, physioTxtFs, false);
-                end
             else
                 dsPhysio        = max(1, round(fs / physioTxtFs));
                 physioFs_actual = fs / dsPhysio;
                 flow_txt        = flow_aligned(1:dsPhysio:end);
-                O2_txt          = O2_physio(1:dsPhysio:end);
-                CO2_txt         = CO2_physio(1:dsPhysio:end);
-                if hasBalloon
-                    balloon_txt = balloon_aligned(1:dsPhysio:end);
-                end
             end
 
             % Derive drift-free respiratory volume curve (L) from airflow for RETROICOR
@@ -542,13 +505,7 @@ for iFile = 1:numel(biopacFiles)
             volume_txt = filtfilt(dHP, vol_raw);
 
             physioFsLabel = round(physioFs_actual);
-            writematrix(flow_txt,   fullfile(physioOutputDir, sprintf('%s_PhysIO_Custom_Flow_%dHz.txt',   runID, physioFsLabel)));
             writematrix(volume_txt, fullfile(physioOutputDir, sprintf('%s_PhysIO_Custom_Volume_%dHz.txt', runID, physioFsLabel)));
-            writematrix(O2_txt,     fullfile(physioOutputDir, sprintf('%s_PhysIO_Custom_O2_%dHz.txt',     runID, physioFsLabel)));
-            writematrix(CO2_txt,    fullfile(physioOutputDir, sprintf('%s_PhysIO_Custom_CO2_%dHz.txt',    runID, physioFsLabel)));
-            if hasBalloon
-                writematrix(balloon_txt, fullfile(physioOutputDir, sprintf('%s_PhysIO_Custom_Balloon_%dHz.txt', runID, physioFsLabel)));
-            end
         end
 
         %% ----------------------------------------------------------------
@@ -584,7 +541,6 @@ for iFile = 1:numel(biopacFiles)
         save(handoffPath, 'alignedData', 'lagTriggerInfo', 'fs', 'TR', ...
             'subjectID', 'groupLabel', 'runNumber', 'runID', '-v7.3');
 
-        masterLagTriggerQC = [masterLagTriggerQC; struct2table(lagTriggerInfo)]; %#ok<AGROW>
         fprintf('SUCCESS: PhysIO & handoff outputs saved to %s\n', physioOutputDir);
 
     catch ME
@@ -592,19 +548,9 @@ for iFile = 1:numel(biopacFiles)
     end
 end
 
-%% ========================================================================
-%  STEP 4. EXPORT MASTER PART 1 QC TABLE (SINGLE EXCEL FILE)
-%  ========================================================================
-if ~isempty(masterLagTriggerQC)
-    qcExcelPath = fullfile(outputBaseDir, 'Master_Part1_Lag_Trigger_QC.xlsx');
-    if exist(qcExcelPath, 'file')
-        delete(qcExcelPath);
-    end
-    writetable(masterLagTriggerQC, qcExcelPath, 'Sheet', 'Lag_Trigger_QC');
-end
-
 fprintf('\n================================================================\n');
 fprintf('SCRIPT 1 COMPLETE: All PhysIO inputs & handoff files saved.\n');
+fprintf('  (Part 1 + Part 2 QC metrics are exported together in Master_BreathNet_QC.xlsx by Stage 3.)\n');
 fprintf('================================================================\n');
 
 %% ========================================================================

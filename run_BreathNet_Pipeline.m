@@ -6,14 +6,14 @@
 %  every output for each subject & run lands in the exact same folder:
 %
 %    <derivativesDir>\<subjectID>\run-<X>\
-%      - BIOPAC lag-aligned files & TAPAS PhysIO Volume/Flow (.txt & .mat)
+%      - BIOPAC aligned 10 kHz archive (*_Aligned_For_BM.mat) & PhysIO Volume (*_PhysIO_Custom_Volume_1000Hz.txt)
 %      - Siemens cardiac 1000 Hz aligned file (*_PhysIO_Custom_Cardiac_1000Hz.txt)
 %      - Merged BIDS events (*_events_merged.tsv)
 %      - BreathMetrics breath-by-breath timings, block/condition summaries & Figs 1-5
 %
 %    <derivativesDir>\
-%      - Master_Part1_Lag_Trigger_QC.xlsx
-%      - Master_Siemens_Cardiac_QC.xlsx
+%      - Master_BreathNet_QC.xlsx          (combined Part 1 lag/trigger + Part 2 BreathMetrics QC)
+%      - Master_Siemens_Cardiac_QC.xlsx    (Siemens cardiac alignment QC)
 %      - Master_Statistics_Subject_Run_Condition.xlsx
 %  ========================================================================
 
@@ -25,17 +25,19 @@ clear; close all; clc;
 
 PIPELINE_CONFIG = struct();
 
-% 1. Folder containing raw BIOPAC Biopac_sess*.mat files (parent of all subjects)
-PIPELINE_CONFIG.rawBiopacDir        = pwd;
-
-% 2. Root BIDS folder containing sub-*\ses-*\func\*_events.tsv and *_physio.tsv(.gz)
-PIPELINE_CONFIG.bidsRootDir         = 'P:\3024015.01\bids_field_maps2';
-
-% 3. Single shared derivatives folder where ALL outputs & Master Excels are saved
-PIPELINE_CONFIG.derivativesDir      = 'P:\3024015.01\derivatives\BM_output';
-
-% 4. BreathMetrics toolbox root directory
-PIPELINE_CONFIG.breathmetricsDir    = 'C:\Users\Z531210\BREATH_NET_toolkits\breathmetrics';
+if ispc
+    % Windows PC paths
+    PIPELINE_CONFIG.rawBiopacDir     = 'P:\3024015.01\logs';
+    PIPELINE_CONFIG.bidsRootDir      = 'P:\3024015.01\bids_field_maps2';
+    PIPELINE_CONFIG.derivativesDir   = 'P:\3024015.01\derivatives\BM_output';
+    PIPELINE_CONFIG.breathmetricsDir = 'C:\Users\Z531210\BREATH_NET_toolkits\breathmetrics';
+else
+    % Donders HPC (Linux) paths
+    PIPELINE_CONFIG.rawBiopacDir     = '/project/3024015.01/logs';
+    PIPELINE_CONFIG.bidsRootDir      = '/project/3024015.01/bids_field_maps2';
+    PIPELINE_CONFIG.derivativesDir   = '/project/3024015.01/derivatives/BM_output';
+    PIPELINE_CONFIG.breathmetricsDir = '/project/3024015.01/MATLAB/Gabri_Toolbox_Folder/breathmetrics';
+end
 
 % 5. Shared PhysIO sampling rate (1000 Hz for both BIOPAC Volume/Flow and Siemens Cardiac)
 PIPELINE_CONFIG.physioTxtFs         = 1000;
