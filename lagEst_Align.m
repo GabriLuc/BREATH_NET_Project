@@ -59,8 +59,10 @@ triggerColumn = 5;
 useAntiAliasing = true;         % true = zero-phase FIR anti-aliasing via resample()
 
 % Gas lag estimation settings
-minimumDelay_s    = 6;
-maximumDelay_s    = 18;
+% Narrowed to the hardware gas-tubing transit interval (dataset range: ~11.0-12.3 s)
+% with enforced physiological polarity (Flow > 0 = inspiration -> CO2 low, O2 high).
+minimumDelay_s    = 10.5;
+maximumDelay_s    = 13.5;
 useCommonGasDelay = false;      % false = separate O2 and CO2 delays
 
 % TAPAS PhysIO export setting (exports only Volume_1000Hz.txt for respiratory RETROICOR;
@@ -244,36 +246,11 @@ for iFile = 1:numel(biopacFiles)
             O2correlation(k)  = corr(flowPart, O2part,  'Rows', 'complete');
         end
 
-        % Estimate empirical inter-gas offset & detect flow polarity
-        maxInterGasSearch_s = 5;
-        interGasLags        = -round(maxInterGasSearch_s * fs_small) : round(maxInterGasSearch_s * fs_small);
-        interGasCorr        = nan(size(interGasLags));
-
-        for idx = 1:numel(interGasLags)
-            d = interGasLags(idx);
-            if d >= 0
-                interGasCorr(idx) = corr(CO2_z(1:end-d), O2_z(1+d:end), 'Rows', 'complete');
-            else
-                interGasCorr(idx) = corr(CO2_z(1-d:end), O2_z(1:end+d), 'Rows', 'complete');
-            end
-        end
-
-        [~, minInterIdx] = min(interGasCorr);
-        interGasOffset_s = interGasLags(minInterIdx) / fs_small;
-
-        O2corr_shifted = interp1(candidateDelays_s, O2correlation, ...
-            candidateDelays_s + interGasOffset_s, 'linear', NaN);
-
-        scoreNormalPolarity   = max(O2corr_shifted - CO2correlation, [], 'omitnan');
-        scoreInvertedPolarity = max(CO2correlation - O2corr_shifted, [], 'omitnan');
-
-        if scoreNormalPolarity >= scoreInvertedPolarity
-            [~, CO2index] = min(CO2correlation);
-            [~, O2index]  = max(O2correlation);
-        else
-            [~, CO2index] = max(CO2correlation);
-            [~, O2index]  = min(O2correlation);
-        end
+        % Enforce physiological polarity across the narrowed lag interval [minimumDelay_s, maximumDelay_s]:
+        %   Flow > 0 (inspiration, ambient air)  -> low CO2, high O2  => CO2 corr < 0 (min), O2 corr > 0 (max)
+        %   Flow < 0 (expiration, alveolar air)  -> high CO2, low O2  => same signed relationship
+        [~, CO2index] = min(CO2correlation);
+        [~, O2index]  = max(O2correlation);
 
         CO2delay_s         = candidateDelays_s(CO2index);
         O2delay_s          = candidateDelays_s(O2index);
@@ -310,10 +287,12 @@ for iFile = 1:numel(biopacFiles)
         plot(CO2delay_s, bestCO2Correlation, 'go', 'MarkerFaceColor', 'g', 'MarkerSize', 8);
         plot(O2delay_s,  bestO2Correlation,  'ro', 'MarkerFaceColor', 'r', 'MarkerSize', 8);
         xline(meanGasDelay_s, '--k', sprintf('Mean delay = %.3f s', meanGasDelay_s), 'LineWidth', 1.2);
-        yline(0, ':k');
+        hZero = yline(0, ':k');
+        hZero.HandleVisibility = 'off';
         xlabel('Gas delay relative to flow (s)');
         ylabel('Signed correlation');
-        title(sprintf('%s — Cross-correlation using complete airflow', runID), 'Interpreter', 'none');
+        title(sprintf('%s — Cross-correlation (%g-%g s)', ...
+            runID, minimumDelay_s, maximumDelay_s), 'Interpreter', 'none');
         legend('CO_2', 'O_2', 'Selected CO_2 peak', 'Selected O_2 peak', 'Mean gas delay', 'Location', 'best');
         grid on;
 
@@ -322,12 +301,18 @@ for iFile = 1:numel(biopacFiles)
         set(fig1, 'CreateFcn', 'set(gcbf, ''Visible'', ''on'')');
         savefig(fig1, [fig1Path '.fig']);
 
-        combinedCorrelationStrength = mean([abs(CO2correlation); abs(O2correlation)], 1);
-        [peakStrengths, peakIndices] = findpeaks(combinedCorrelationStrength, ...
-            'MinPeakDistance', round(1 * fs_small));
-        if isempty(peakIndices)
-            [~, peakIndices] = max(combinedCorrelationStrength);
-            peakStrengths    = combinedCorrelationStrength(peakIndices);
+        % Rank top in-phase physiological peaks (CO2 negative, O2 positive)
+        combinedCorrelationStrength = 0.5 * (-CO2correlation + O2correlation);
+        if all(isnan(combinedCorrelationStrength))
+            peakIndices   = round(numel(candidateDelays_s) / 2);
+            peakStrengths = NaN;
+        else
+            [peakStrengths, peakIndices] = findpeaks(combinedCorrelationStrength, ...
+                'MinPeakDistance', round(1 * fs_small));
+            if isempty(peakIndices)
+                [~, peakIndices] = max(combinedCorrelationStrength);
+                peakStrengths    = combinedCorrelationStrength(peakIndices);
+            end
         end
         [~, rankingOrder]        = sort(peakStrengths, 'descend');
         candidatePeakDelays_s    = candidateDelays_s(peakIndices(rankingOrder));
@@ -345,7 +330,7 @@ for iFile = 1:numel(biopacFiles)
 
         fig2 = figure('Name', 'Candidate Delays Visual Comparison', ...
             'Visible', figVisibility, 'Color', 'w', ...
-            'Position', [100 50 1500 280 * numberOfCandidatesToPlot]);
+            'Position', [100 50 1500 max(420, 280 * numberOfCandidatesToPlot)]);
 
         for j = 1:numberOfCandidatesToPlot
             delaySamples = round(testDelays_s(j) * fs);
@@ -524,8 +509,18 @@ for iFile = 1:numel(biopacFiles)
         %% ----------------------------------------------------------------
         %  6. SAVE PART 1 QC & HANDOFF FILE FOR SCRIPT 2 (BREATHMETRICS)
         %  ----------------------------------------------------------------
-        flag_WeakGasLagCorr = (abs(bestCO2Correlation) < 0.25) || (abs(bestO2Correlation) < 0.25) || (delayDifference_s > 0.50);
+        atSearchBoundary    = (CO2delay_s <= minimumDelay_s + 0.05) || (CO2delay_s >= maximumDelay_s - 0.05) || ...
+                              (O2delay_s  <= minimumDelay_s + 0.05) || (O2delay_s  >= maximumDelay_s - 0.05);
+        flag_WeakGasLagCorr = isnan(bestCO2Correlation) || isnan(bestO2Correlation) || ...
+                              (bestCO2Correlation > -0.25) || (bestO2Correlation < 0.25) || ...
+                              (delayDifference_s > 0.50) || atSearchBoundary;
         flag_TriggerIssue   = percentageValid < 99.0;
+
+        fprintf('  Gas lag: CO2 = %.2f s (r = %+.3f) | O2 = %.2f s (r = %+.3f)\n', ...
+            CO2delay_s, bestCO2Correlation, O2delay_s, bestO2Correlation);
+        if flag_WeakGasLagCorr
+            fprintf('  --> [FLAG] Weak/unreliable gas lag correlation or boundary hit (check gas channels / exclude from CO2/O2 analyses).\n');
+        end
 
         lagTriggerInfo = struct();
         lagTriggerInfo.SubjectID             = string(subjectID);
