@@ -14,7 +14,7 @@
 
 set -euo pipefail
 
-SCRIPT_DIR="/project/3024015.01/Script/PrePro_Den_Scripts/BREATH_NET_Project"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 RAW_LOGS_DIR="/project/3024015.01/logs"
 OUT_DIR="/project/3024015.01/derivatives/BM_output"
 SLURM_LOG_DIR="${OUT_DIR}/slurm_logs"
