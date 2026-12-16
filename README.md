@@ -4,7 +4,6 @@ Repository for scripts of the **BREATH-NET** project: *Unravelling the Neural Ne
 
 ## Repository Structure
 
-```text
 BREATH_NET_scripts/
 ├── 01_data_conversion/             # Raw BIOPAC (.acq -> .mat) & Presentation event converters
 │   ├── convert_biopac_acq_to_mat.py
@@ -19,9 +18,10 @@ BREATH_NET_scripts/
 ├── 03_motion_qc/                   # Framewise displacement QC & respiratory notch filtering
 │   ├── FD_MOTION_QC.m
 │   └── FD_filter.m
-├── 04_glm_denoising_spm/           # PETCO2, denoising matrices, task conditions & SPM 1st-level GLM
+├── 04_denoising_regressors/        # Physiological & nuisance regressors (PhysIO, PETCO2, denoising R matrix)
 │   ├── PETCO2_regressor.m
-│   ├── createDenoisingMatrix.m
+│   └── createDenoisingMatrix.m
+├── 05_SPM_1st_level_GLM/                     # SPM smoothing, task conditions, 1st-level GLM & t-contrasts
 │   ├── TaskCondition_GLM.m
 │   ├── SPM_batch_smooth.m
 │   ├── SPM_batch_GLM_sub_h017_FD09.m
