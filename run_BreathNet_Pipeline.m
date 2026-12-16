@@ -55,6 +55,12 @@ runStage1_LagAlign       = true; % Script 1: BIOPAC lag correction, MRI alignmen
 runStage2_SiemensCardiac = true; % Script 2: Siemens BIDS PULS alignment at 1000 Hz for PhysIO
 runStage3_BreathMetrics  = true; % Script 3: Event merging, BreathMetrics & final statistics Excel
 
+% 9. BIOPAC sess1/sess2 -> BIDS run-X mapping for the 5 subjects whose valid BIDS/fMRIPrep runs
+%    include run-3 (verified against fMRIPrep READMEs, BOLD nVols, trigger counts & balloon/block sequences).
+PIPELINE_CONFIG.biopacToBidsRunMap = containers.Map( ...
+    {'sub-h010', 'sub-h019', 'sub-h030', 'sub-h031', 'sub-m011'}, ...
+    {[2, 3],     [1, 3],     [2, 3],     [2, 3],     [2, 3]});
+
 %% ========================================================================
 %  STEP 2. RUN STAGES SEQUENTIALLY
 %  ========================================================================

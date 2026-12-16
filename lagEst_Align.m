@@ -17,6 +17,10 @@ end
 %  ========================================================================
 
 % Shared paths (inherited from run_BreathNet_Pipeline.m if present)
+defaultBiopacRunMap = containers.Map( ...
+    {'sub-h010', 'sub-h019', 'sub-h030', 'sub-h031', 'sub-m011'}, ...
+    {[2, 3],     [1, 3],     [2, 3],     [2, 3],     [2, 3]});
+
 if exist('PIPELINE_CONFIG', 'var') && isstruct(PIPELINE_CONFIG)
     rootDataDir         = PIPELINE_CONFIG.rawBiopacDir;
     outputBaseDir       = PIPELINE_CONFIG.derivativesDir;
@@ -27,12 +31,18 @@ if exist('PIPELINE_CONFIG', 'var') && isstruct(PIPELINE_CONFIG)
     else
         subjectFilter   = '';
     end
+    if isfield(PIPELINE_CONFIG, 'biopacToBidsRunMap')
+        biopacToBidsRunMap = PIPELINE_CONFIG.biopacToBidsRunMap;
+    else
+        biopacToBidsRunMap = defaultBiopacRunMap;
+    end
 else
     rootDataDir         = pwd;
     outputBaseDir       = 'P:\3024015.01\derivatives\BM_output';
     physioTxtFs         = 1000;   % Sampling rate (Hz) for Custom .txt exports (set to fs for native 10 kHz)
     showFiguresOnScreen = false;
     subjectFilter       = '';
+    biopacToBidsRunMap  = defaultBiopacRunMap;
 end
 
 % BIOPAC & MRI acquisition parameters
@@ -170,13 +180,38 @@ for iFile = 1:numel(biopacFiles)
         groupLabel = "Unknown";
     end
 
-    % Identify Run number
-    if contains(lower(biopacMatName), 'sess1') || contains(lower(biopacMatName), 'run-1') || contains(lower(biopacMatName), 'run1')
-        runNumber = 1;
-    elseif contains(lower(biopacMatName), 'sess2') || contains(lower(biopacMatName), 'run-2') || contains(lower(biopacMatName), 'run2')
-        runNumber = 2;
+    % Identify BIOPAC session / run number dynamically (supports sess1/2/3, run-1/2/3, etc.)
+    runTok = regexp(lower(biopacMatName), '(?:^|[^a-z0-9])(sess|run)[-_]?0*(\d+)(?:[^0-9]|$)', 'tokens', 'once');
+    if ~isempty(runTok)
+        rawTagType = runTok{1};
+        rawRunNum  = str2double(runTok{2});
     else
-        runNumber = iFile;
+        rawTagType = '';
+        rawRunNum  = iFile;
+    end
+
+    % Apply explicit BIOPAC sess -> BIDS run mapping if configured for this subject
+    runNumber = rawRunNum;
+    if isa(biopacToBidsRunMap, 'containers.Map') && strcmp(rawTagType, 'sess')
+        mapKey = '';
+        if isKey(biopacToBidsRunMap, subjectID)
+            mapKey = subjectID;
+        elseif isKey(biopacToBidsRunMap, lower(subjectID))
+            mapKey = lower(subjectID);
+        end
+        if ~isempty(mapKey)
+            mappedRuns = biopacToBidsRunMap(mapKey);
+            if rawRunNum >= 1 && rawRunNum <= numel(mappedRuns)
+                runNumber = mappedRuns(rawRunNum);
+                if isnan(runNumber)
+                    fprintf('\n[SKIP] %s (%s): BIOPAC sess%d mapped to NaN in biopacToBidsRunMap.\n', ...
+                        subjectID, biopacMatName, rawRunNum);
+                    continue;
+                end
+                fprintf('\n[RUN MAP] %s: BIOPAC sess%d (%s) -> BIDS run-%d\n', ...
+                    subjectID, rawRunNum, biopacMatName, runNumber);
+            end
+        end
     end
 
     runID = sprintf('%s_run-%d', subjectID, runNumber);

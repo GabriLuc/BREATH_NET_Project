@@ -6,9 +6,10 @@
 #   1) Run ALL subjects in parallel (max 8 at once) + auto-merge Master Excels:
 #        bash submit_BM_array.sh
 #
-#   2) Run ONE specific subject (e.g., a newly BIDS-converted subject later)
-#      + automatically refresh all 3 Master Excels to include it:
+#   2) Run ONE or MORE specific subjects (e.g., newly converted or updated subjects)
+#      + automatically refresh all 3 Master Excels to include them:
 #        bash submit_BM_array.sh sub-h017
+#        bash submit_BM_array.sh sub-h010 sub-h019 sub-h030 sub-h031 sub-m011
 # ========================================================================
 
 set -euo pipefail
@@ -21,16 +22,18 @@ MAX_CONCURRENT=8   # Keep polite on Donders MATLAB licenses
 
 mkdir -p "${SLURM_LOG_DIR}"
 
-# Build subject list (either 1 requested subject OR all sub-* folders in logs/)
-SUB_LIST_FILE="${SLURM_LOG_DIR}/subject_list.txt"
+# Build unique subject list per submission (prevents concurrent calls from overwriting each other)
+SUB_LIST_FILE="${SLURM_LOG_DIR}/subject_list_$(date +%Y%m%d_%H%M%S)_$$.txt"
+: > "${SUB_LIST_FILE}"
 if [[ $# -ge 1 ]]; then
-    SINGLE_SUB="$1"
-    if [[ ! -d "${RAW_LOGS_DIR}/${SINGLE_SUB}" ]]; then
-        echo "ERROR: Subject directory not found: ${RAW_LOGS_DIR}/${SINGLE_SUB}"
-        exit 1
-    fi
-    echo "${SINGLE_SUB}" > "${SUB_LIST_FILE}"
-    echo "Submitting SINGLE subject: ${SINGLE_SUB}"
+    for REQ_SUB in "$@"; do
+        if [[ ! -d "${RAW_LOGS_DIR}/${REQ_SUB}" ]]; then
+            echo "ERROR: Subject directory not found: ${RAW_LOGS_DIR}/${REQ_SUB}"
+            exit 1
+        fi
+        echo "${REQ_SUB}" >> "${SUB_LIST_FILE}"
+    done
+    echo "Submitting $# requested subject(s): $*"
 else
     find "${RAW_LOGS_DIR}" -mindepth 1 -maxdepth 1 -type d -name "sub-*" -printf "%f\n" | sort > "${SUB_LIST_FILE}"
     echo "Discovered $(wc -l < "${SUB_LIST_FILE}") subject(s) in ${RAW_LOGS_DIR}"

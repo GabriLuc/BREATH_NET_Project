@@ -76,19 +76,19 @@ import scipy.io as sio
 # =============================================================================
 
 # Folder containing the raw BIOPAC .acq files
-DEFAULT_INPUT_DIR = Path(r"C:\Users\Z531210\BIOPAC_sub-m012")
+DEFAULT_INPUT_DIR = Path(r"C:\Users\Z531210\BIOPAC_files\BIOPAC_sub-h030\H32_BIOPAC")
 
 # Output folder for the converted Biopac_sess*.mat files.
 # Tip: Once verified, copy the .mat files into P:\3024015.01\logs\sub-m012\
 # (or set DEFAULT_OUTPUT_DIR directly to that folder).
-DEFAULT_OUTPUT_DIR = Path(r"C:\Users\Z531210\BIOPAC_sub-m012")
+DEFAULT_OUTPUT_DIR = Path(r"C:\Users\Z531210\BIOPAC_files\BIOPAC_sub-h030\H32_BIOPAC")
 
 # Map each functional session name to its corresponding .acq filename.
 # Note: BreathNet_P13_struct.acq is the structural T1 scan (no fMRI triggers)
 # and is intentionally NOT included in the functional run conversion.
 DEFAULT_SESSION_FILES = {
-    "sess1": "BreathNet_P13_sess10.acq",
-    "sess2": "BreathNet_P13_sess20.acq",
+    "sess1": "BreathNet_H32_sess10.acq",
+    "sess2": "BreathNet_H32_sess20.acq",
 }
 
 # Compression setting for MATLAB 5.0 (.mat) output files:
@@ -370,8 +370,8 @@ def main() -> None:
     print("\n======================================================================")
     print("ALL SESSIONS CONVERTED SUCCESSFULLY!")
     print("Next steps:")
-    print("  1. Copy the generated Biopac_sess*.mat files to P:\\3024015.01\\logs\\sub-m012\\")
-    print("  2. Run lagEst_Align.m (or run_BreathNet_Pipeline.m with SUBJECT_FILTER=sub-m012)")
+    print("  1. Copy the generated Biopac_sess*.mat files to P:\\3024015.01\\logs\\sub-h030\\")
+    print("  2. Run lagEst_Align.m (or run_BreathNet_Pipeline.m with SUBJECT_FILTER=sub-h030)")
     print("======================================================================")
 
 
