@@ -120,9 +120,9 @@ for iRun = 1:numel(runDirs)
     % 3A. MATLAB Batch commands
 
     matlabbatch{1}.spm.tools.physio.save_dir                                          = {runOutDir};
-    matlabbatch{1}.spm.tools.physio.write_bids.bids_step                              = 4;
-    matlabbatch{1}.spm.tools.physio.write_bids.bids_dir                               = {runOutDir};
-    matlabbatch{1}.spm.tools.physio.write_bids.bids_prefix                            = bidsPrefix;
+    matlabbatch{1}.spm.tools.physio.write_bids.bids_step                              = 0;
+    matlabbatch{1}.spm.tools.physio.write_bids.bids_dir                               = {''};
+    matlabbatch{1}.spm.tools.physio.write_bids.bids_prefix                            = '';
 
     matlabbatch{1}.spm.tools.physio.log_files.vendor                                  = 'Custom';
 
@@ -132,8 +132,8 @@ for iRun = 1:numel(runDirs)
     % 1) Respiratry input & order 
 
     if hasResp
-         matlabbatch{1}.spm.tools.physio.log_files.respiration                             = {respFile};
-         matlabbatch{1}.spm.tools.physio.model.retroicor.yes.order.r                       = 4;
+         matlabbatch{1}.spm.tools.physio.log_files.respiration                            = {respFile};
+         matlabbatch{1}.spm.tools.physio.model.retroicor.yes.order.r                      = 4;
     else
         matlabbatch{1}.spm.tools.physio.log_files.respiration                             = {''};
         matlabbatch{1}.spm.tools.physio.model.retroicor.yes.order.r                       = 0;
@@ -189,8 +189,8 @@ for iRun = 1:numel(runDirs)
     matlabbatch{1}.spm.tools.physio.model.movement.no                           = struct([]);
     matlabbatch{1}.spm.tools.physio.model.other.no                              = struct([]);
 
-    matlabbatch{1}.spm.tools.physio.verbose.level                               = 2;
-    matlabbatch{1}.spm.tools.physio.verbose.fig_output_file                     = figFile;
+    matlabbatch{1}.spm.tools.physio.verbose.level                               = 0;
+    matlabbatch{1}.spm.tools.physio.verbose.fig_output_file                     = '';
     matlabbatch{1}.spm.tools.physio.verbose.use_tabs                            = false;
 
     % Run inside try/catch so one bad run doesn't stop the rest of the cohort
