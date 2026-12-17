@@ -12,10 +12,13 @@ clear; close all; clc;
 
 if ispc 
     projectRoot    = 'P:\3024015.01';
+    spmDirectory   = 'C:\Users\Z531210\BREATH_NET_toolkits\spm';
 else
     projectRoot    = '/project/3024015.01'; % I include this because i will run diretly
+    spmDir         = '/project/3024015.01/MATLAB/Gabri_Toolbox_Folder/spm'
 end
 
+addpath(spmDir)
 fmriprepRoot   = fullfile(projectRoot, 'derivatives', 'fmriprep_fmap');
 bmRoot         = fullfile(projectRoot, 'derivatives', 'BM_output');
 outRoot        = fullfile(projectRoot, 'derivatives', 'PhysIOBIDS');
@@ -31,7 +34,7 @@ sesID          = 'ses-mri01'; % this is always static for all the subject
 
 % You can leave this empty when running for all the subject.
 % Instead when running a single subject, ex. 'sub-h010' (note: 3 digits, 'sub-h010' not 'sub-h10')
-subjectFilter = 'sub-h019'; 
+subjectFilter = ''; 
 
 % 1B. DISCOVER ALL SUBJECT/RUN FOLFERS
 
