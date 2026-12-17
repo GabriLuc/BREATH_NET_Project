@@ -12,17 +12,16 @@ clear; close all; clc;
 
 if ispc 
     projectRoot    = 'P:\3024015.01';
-    spmDirectory   = 'C:\Users\Z531210\BREATH_NET_toolkits\spm';
+    spmDir         = 'C:\Users\Z531210\BREATH_NET_toolkits\spm';
 else
     projectRoot    = '/project/3024015.01'; % I include this because i will run diretly
-    spmDir         = '/project/3024015.01/MATLAB/Gabri_Toolbox_Folder/spm'
+    spmDir         = '/project/3024015.01/MATLAB/Gabri_Toolbox_Folder/spm';
 end
 
 addpath(spmDir)
 fmriprepRoot   = fullfile(projectRoot, 'derivatives', 'fmriprep_fmap');
 bmRoot         = fullfile(projectRoot, 'derivatives', 'BM_output');
 outRoot        = fullfile(projectRoot, 'derivatives', 'PhysIOBIDS');
-spmPath        = addpath('C:\Users\Z531210\BREATH_NET_toolkits\spm');
 
 % Initialize SPM batch engine
 spm('defaults', 'FMRI');
